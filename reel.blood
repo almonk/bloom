@@ -76,6 +76,21 @@ fn Reel.turn(mut s: Reel, mut w: ui.Scene<Msg>, list: ui.Id, pad: f32, tops: Vec
     more
 }
 
+/// Brings back lists that became shorter than they are scrolled: the window keeps how far each was, whatever is in it now.
+/// True when one moved.
+pub fn settle_lists(mut w: ui.Scene<Msg>) -> bool {
+    let now = w.now_ns
+    let ids: Vec<ui.Id> = []
+    for s in w.eph.scroll { if !s.y.busy(now) { ids.push(s.id) } }
+    let moved = false
+    for id in ids {
+        let most = (w.scroll_range_for(id.bits) ?? continue).most // none while something covers it
+        let at = w.eph.scroll_at(id, now).x
+        if at > most + 0.5 && w.eph.scroll_by(id, most - at, most, now) { moved = true }
+    }
+    moved
+}
+
 /// Keeps the same photos in sight while the pictures change size.
 fn Reel.hold(mut s: Reel) { if s.held == NOWHERE { s.held = s.eye }; s.want = s.held; s.pin = true; s.tries = 0 }
 

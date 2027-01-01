@@ -79,6 +79,17 @@ pub fn walk_import(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixel
     wrong(std.f32.abs(a.lab.cols_h - COLS_USUAL - 80.0) < 1.5, "pulling the edge left the columns ${a.lab.cols_h}")
     import_shot(mut r, "02-pulled")
     a.lab.cols_h = COLS_USUAL
+    // Scrolled in a low panel, the folders are all back once there is room for them.
+    let first = body.child("browser").child("columns").index(0).child("list")
+    a.lab.cols_h = COLS_LEAST
+    run_for(mut r, mut a, mut pixels, 300)
+    spin(mut r, first, 500.0)
+    run_for(mut r, mut a, mut pixels, 300)
+    wrong(place_of(mut r, first.index(0)).y < place_of(mut r, first).y, "the folders didn't scroll")
+    a.lab.cols_h = COLS_USUAL + 100.0
+    run_for(mut r, mut a, mut pixels, 500)
+    wrong(place_of(mut r, first.index(0)).y >= place_of(mut r, first).y, "the folders stayed scrolled away")
+    a.lab.cols_h = COLS_USUAL
     Hand.mouse(0, a.lab.win_w - 2.0, TOOLBAR_H + 3.0)
     // The box of the first, by hand.
     click_on(mut r, mut a, mut pixels, body.child("browser").child("grid").child("rows").index(0).index(0).child("cap"))

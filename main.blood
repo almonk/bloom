@@ -803,10 +803,11 @@ fn turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, small: bool) -> bool
 fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     upload_thumbs(mut r, mut a, mut pixels)
     let more = false
-    if (a.lab.grid || a.lab.left == 2 || a.importing) && r.find_slot(ui.app.MAIN) is .Some(ix) {
+    if r.find_slot(ui.app.MAIN) is .Some(ix) {
         if r.take_slot(ix) is .Some(slot) {
             let root = ui.key("window").child("root")
-            more = a.lab.note_folds(slot.session.scene, root)
+            more = settle_lists(mut slot.session.scene)
+            if a.lab.left == 2 && a.lab.note_folds(slot.session.scene, root) { more = true }
             if a.importing { if a.note_take(mut slot.session.scene, root) { more = true } } else if a.lab.grid { if a.lab.note_seats(mut slot.session.scene, root) { more = true } }
             r.restore_slot(ix, move slot)
         }

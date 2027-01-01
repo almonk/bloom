@@ -38,7 +38,7 @@ priv fn long_roll(n: u64) -> Desk needs { std.sys.Fs } fails { std.sys.IoError, 
     d.lab.grid = true
     d
 }
-priv fn calm_down(mut w: ui.Scene<Msg>, mut d: Desk) { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, show); if !d.lab.note_seats(mut w, ui.key("root")) { break } } }
+priv fn calm_down(mut w: ui.Scene<Msg>, mut d: Desk) { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, show); let a = settle_lists(mut w); if !d.lab.note_seats(mut w, ui.key("root")) && !a { break } } }
 
 test "the whole library is one list that the wheel, the arrows and the size slider move through" {
     provide { std.sys.Host, Dark } {
@@ -76,10 +76,23 @@ test "the whole library is one list that the wheel, the arrows and the size slid
         d.lab.reveal = true
         calm_down(mut w, mut d)
         assert d.lab.seats[0].at == 0 && d.lab.reel.from == 0
+        // So does one that fits without scrolling, whether or not anything asked for its top.
+        for asked in [true, false] {
+            let few = long_roll(400)?
+            let w2 = ui.Scene.open<Msg>(16384, 1360.0, 880.0)
+            calm_down(mut w2, mut few)
+            w2.input_with(mut few, .Wheel { x: view.x + 300.0, y: view.y + 300.0, dy: 5000.0 }, show, hear)
+            calm_down(mut w2, mut few)
+            assert few.lab.reel.from > 20
+            few.lab.photos.truncate(3)
+            few.lab.reveal = asked
+            calm_down(mut w2, mut few)
+            assert few.lab.seats.len() == 3 && few.lab.seats[0].at == 0
+        }
     }
 }
 
-priv fn still(mut w: ui.Scene<Msg>, mut d: Whole, root: ui.Id) needs { std.sys.Fs } { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, look); if !d.app.note_take(mut w, root) { break } } }
+priv fn still(mut w: ui.Scene<Msg>, mut d: Whole, root: ui.Id) needs { std.sys.Fs } { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, look); let a = settle_lists(mut w); if !d.app.note_take(mut w, root) && !a { break } } }
 
 test "a folder of thousands is one list in Import, as pictures and as lines" {
     provide { std.sys.Host, Well } {
@@ -123,6 +136,40 @@ test "a folder of thousands is one list in Import, as pictures and as lines" {
             let line = spot(w, browser.child("m3"))
             let hold = spot(w, root.child("grips").child("over").child("cols").child("grip"))
             assert near_enough(line.y, hold.y + GRIP_REACH) && near_enough(line.w, hold.w) && near_enough(bottom(spot(w, browser.child("foot"))), line.y)
+        }
+    }
+}
+
+priv fn folders(from: u64, n: u64) -> Vec<Column> {
+    let lines: Vec<Shelfline> = []
+    for i in 0..n { lines.push(Shelfline { id: if i == 6 { "" } else { "/$from/$i" }, name: "Folder $i", icon: if i < 6 { "disk" } else { "folder" } }) }
+    [Column { of: "", lines, on: "/$from/9" }]
+}
+
+test "a short column of folders isn't left scrolled by the long one that was there before" {
+    provide { std.sys.Host, Well } {
+        let d = whole()?
+        d.app.importing = true
+        d.app.lab.veiled = true
+        d.app.take.from = FROM_PHOTOS
+        d.app.take.allowed = 1
+        d.app.take.columns = folders(FROM_PHOTOS, 200)
+        let w = ui.Scene.open<Msg>(16384, 1360.0, 880.0)
+        let root = ui.key("window").child("root")
+        let cols = root.child("lab").child("main").child("body").child("browser").child("columns")
+        still(mut w, mut d, root)
+        let box = spot(w, cols)
+        w.input_with(mut d, .Wheel { x: box.x + 50.0, y: box.y + 40.0, dy: 2500.0 }, look, note)
+        still(mut w, mut d, root)
+        d.app.take.from = FROM_MAC
+        d.app.take.columns = folders(FROM_MAC, 14)
+        for high in [176.0f32, 360.0] {
+            d.app.lab.cols_h = high
+            still(mut w, mut d, root)
+            let seen: u64 = 0
+            let b = spot(w, cols)
+            for i in 0..14u64 { let q = spot(w, cols.index(0).child("list").index(i)); if q.y >= b.y && q.y < b.y + b.h { seen += 1 } }
+            assert seen >= 8
         }
     }
 }
