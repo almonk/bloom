@@ -1,0 +1,78 @@
+namespace bloom
+
+/// Two RAWs with a JPEG beside them, then a RAW and a JPEG on their own.
+priv fn pairs() -> Lab {
+    let l = Lab.new("/none", "/none", "/none")
+    l.twins = twins_of(["/p/A.RAF", "/p/A.JPG", "/p/B.raf", "/p/B.jpg", "/p/C.RAF", "/p/D.JPG", "/q/C.JPG"])
+    for (n, raw) in [("A.RAF", true), ("B.raf", true), ("C.RAF", true), ("D.JPG", false)] {
+        l.photos.push(Photo { path: "/p/$n", name: n.clone(), raw, look: Look { film: "trix_400" }, tile: Tile.empty() })
+    }
+    l.photos[0].marked = true
+    l.ready = true
+    l
+}
+
+test "a RAW knows the JPEG beside it, whatever the case, and not one in another folder" {
+    let t = twins_of(["/p/A.RAF", "/p/A.JPG", "/p/B.raf", "/p/B.jpg", "/p/C.RAF", "/p/D.JPG", "/q/C.JPG"])
+    assert t.len() == 2
+    assert (t.lookup("/p/A.RAF") ?? "") == "/p/A.JPG" && (t.lookup("/p/B.raf") ?? "") == "/p/B.jpg"
+}
+
+test "J shows the camera's JPEG, stays on from photo to photo, and leaves edits alone" {
+    provide { std.sys.Host, Dark } {
+        let l = pairs()
+        assert l.stand_in("/p/A.RAF").is_empty()
+        l.on(LabMsg.Jpeg)
+        assert l.on_jpeg() && l.main_dirty && l.stand_in("/p/A.RAF") == "/p/A.JPG"
+        assert l.nav_look().film.is_empty() && l.photos[0].look.film == "trix_400" && !l.unsaved
+        l.on(LabMsg.Step { by: 1 })
+        assert l.focus == 1 && l.on_jpeg() && l.stand_in("/p/B.raf") == "/p/B.jpg"
+        // One without a JPEG shows as it is developed.
+        l.on(LabMsg.Step { by: 1 })
+        assert l.focus == 2 && !l.on_jpeg() && !l.before
+        l.on(LabMsg.Jpeg)
+        assert !l.before && !l.note.is_empty()
+    }
+}
+
+test "the camera's JPEG and the original take turns, and an edit or export goes back to the RAW" {
+    provide { std.sys.Host, Dark } {
+        let l = pairs()
+        l.on(LabMsg.Jpeg)
+        l.on(LabMsg.Before)
+        assert l.before && !l.on_jpeg()
+        l.on(LabMsg.Jpeg)
+        assert l.on_jpeg()
+        l.on(LabMsg.Jpeg)
+        assert !l.before
+        l.on(LabMsg.Jpeg)
+        l.on(LabMsg.Set { knob: .Exposure, value: 1.0 })
+        assert !l.on_jpeg() && !l.before
+        l.on(LabMsg.Jpeg)
+        for _ in 0..SIZES { l.shapes.push(Tile.empty()) }
+        l.on(LabMsg.Export)
+        assert l.exporting && !l.on_jpeg()
+    }
+}
+
+test "the JPEG button fits the smallest window, and is only there when some RAW has a JPEG" {
+    provide { std.sys.Host, Dark } {
+        for vw in [1040.0f32, 1360.0] {
+            for paired in [true, false] {
+                let d = desk()?
+                if paired { d.lab.twins.insert("/A.JPG", "/A twin.JPG") }
+                let sh = ui.FakeShell {}
+                let w = ui.Scene.open<Msg>(4096, vw, 700.0)
+                w.step_with(d, mut sh, ui.OutlineText {}, show)
+                let right = ui.key("root").child("toolbar").child("right")
+                let id = right.child("tools").child("r").child("Camera JPEG")
+                assert w.rect_of(id).is_some() == paired
+                if !paired { continue }
+                assert right_edge(spot(w, right.child("Inspector"))) <= vw
+                assert right_edge(spot(w, ui.key("root").child("toolbar").child("left").child("Remove"))) <= spot(w, right.child("tools")).x
+                press(mut w, mut d, spot(w, id))
+                assert d.asked.len() == 1 && d.asked[0] is .Lab { m: .Jpeg }
+            }
+        }
+    }
+}

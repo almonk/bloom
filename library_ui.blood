@@ -497,7 +497,7 @@ fn draw_display(l: Lab, mut v: ui.View<Msg>, p: Photo, f: Facts) {
             v.col("who", ui.Box { gap: 2.0 }) { mut v =>
                 v.row("a", ui.Box { align: .Center }) { mut v =>
                     v.text_box("cam", ui.tokens.fit(if f.camera.is_empty() { "Unknown camera" } else { f.camera }, l.side_fits(26), .Right), .Fill, .Hug, camera)
-                    v.row("kind", ui.Box { w: .Hug, style: chip }) { mut v => v.text_box("t", if p.raw { "RAW" } else { "JPEG" }, .Hug, .Hug, kind) }
+                    v.row("kind", ui.Box { w: .Hug, style: chip }) { mut v => v.text_box("t", if l.twins.lookup(p.path).is_some() { "RAW+JPG" } else if p.raw { "RAW" } else { "JPEG" }, .Hug, .Hug, kind) }
                 }
                 v.row("b", ui.Box { align: .Center }) { mut v =>
                     v.text_box("lens", if f.lens.is_empty() { if f.w > 0 { "${f.w} x ${f.h}" } else { "No camera details" } } else { ui.tokens.fit(f.lens, l.side_fits(30), .Right) }, .Fill, .Hug, soft)

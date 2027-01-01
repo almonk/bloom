@@ -29,7 +29,7 @@ pub fn shortcut_columns() -> Vec<Vec<ShortcutGroup>> {
     ]
     let view: Vec<Shortcut> = [
         plain("Browser", "G", .Char { ch: 'g' }), plain("Next view", "V", .Char { ch: 'v' }), plain("Inspector", "I", .Char { ch: 'i' }), plain("Labels", "D", .Char { ch: 'd' }), plain("Places", "P", .Char { ch: 'p' }), plain("Compare", "O", .Char { ch: 'o' }), plain("Selected together", "S", .Char { ch: 's' })
-        plain("Original", "B", .Char { ch: 'b' }), plain("Actual size", "Z", .Char { ch: 'z' }), plain("Full view", "F", .Char { ch: 'f' })
+        plain("Original", "B", .Char { ch: 'b' }), plain("Camera JPEG", "J", .Char { ch: 'j' }), plain("Actual size", "Z", .Char { ch: 'z' }), plain("Full view", "F", .Char { ch: 'f' })
     ]
     let edit: Vec<Shortcut> = [plain("Crop", "C", .Char { ch: 'c' }), plain("Rotate left", "[", .Char { ch: '[' }), plain("Rotate right", "]", .Char { ch: ']' }), cmd("Undo", "⌘ Z", .Char { ch: 'z' }), shifted("Redo", "⇧ ⌘ Z", .Char { ch: 'z' }, true), cmd("Export", "⌘ E", .Char { ch: 'e' })]
     let loupe: Vec<Shortcut> = [

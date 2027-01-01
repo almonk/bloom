@@ -132,7 +132,8 @@ fn Lab.strip_keys(l: Lab) -> Vec<Key> {
     if l.marked() > 1 && !single { out.push(Key { symbol: "square.grid.2x2", label: "Selected together", key: "S", on: l.together && !l.comparing(), m: lib_msg(.Together) }) }
     out.push(Key { symbol: "rectangle.split.2x1", label: "Compare", key: "O", on: l.comparing() && !none, off: none || l.photos.len() < 2, m: lib_msg(.Compare) })
     out.push(Key { symbol: "crop", label: "Crop", key: "C", off: none, m: lab_msg(LabMsg.Crop) })
-    out.push(Key { symbol: "circle.lefthalf.filled", label: "Original", key: "B", on: l.before && !single, off: single, m: lab_msg(LabMsg.Before) })
+    out.push(Key { symbol: "circle.lefthalf.filled", label: "Original", key: "B", on: l.before && !l.on_jpeg() && !single, off: single, m: lab_msg(LabMsg.Before) })
+    if !l.twins.is_empty() { out.push(Key { symbol: "camera", label: "Camera JPEG", key: "J", on: l.on_jpeg() && !single, off: single || l.cropping || l.exporting || !l.has_twin(), m: lab_msg(LabMsg.Jpeg) }) }
     out.push(Key { symbol: "magnifyingglass.circle", label: "Loupe", key: "`", on: l.loupe.open && !none, off: none, m: loupe_msg(.Toggle) })
     out.push(Key { symbol: "plus.magnifyingglass", label: "Zoom", key: "Z", on: l.zoom && !single, off: none, m: lab_msg(LabMsg.Zoom) })
     out
