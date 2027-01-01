@@ -62,19 +62,19 @@ fn tool(mut v: ui.View<Msg>, symbol: str, label: str, on: bool, off: bool, msg: 
 /// A quiet text button for panels and status bars.
 fn small_button(mut v: ui.View<Msg>, label: str, off: bool, msg: Msg) {
     let face = if off { Metal { top: 0x3a3a3a, bottom: 0x353535, edge: 0x242424, light: 0.03 } } else { Metal { top: 0x505050, bottom: 0x404040, edge: 0x1c1c1c, light: 0.12 } }
-    raised(mut v, label, label, 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, if off { 0x6c6c6c } else { 0xe2e2e2 }, off, msg)
+    raised(mut v, label, label, 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, if off { 0x6c6c6c } else { 0xe2e2e2 }, off, false, msg)
 }
 
-/// A small button that opens a menu, with the arrow that says so.
+/// A small button that opens a menu, with the chevron that says so.
 fn menu_button(mut v: ui.View<Msg>, label: str, on: bool, msg: Msg) {
     let face = if on { Metal { top: 0xc4c4c4, bottom: 0xd6d6d6, edge: 0x1c1c1c, light: 0.4 } } else { Metal { top: 0x5a5a5a, bottom: 0x444444, edge: 0x1c1c1c, light: 0.14 } }
-    raised(mut v, label, "$label  ▾", 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, if on { 0x1a1a1a } else { 0xe2e2e2 }, false, msg)
+    raised(mut v, label, label, 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, if on { 0x1a1a1a } else { 0xe2e2e2 }, false, true, msg)
 }
 
 /// The one coloured button on screen.
 fn main_button(mut v: ui.View<Msg>, label: str, off: bool, msg: Msg) {
     let face = if off { Metal { top: 0x424242, bottom: 0x3a3a3a, edge: 0x262626, light: 0.03 } } else { Metal { top: 0xd95f40, bottom: 0xb83f24, edge: 0x5a1e10, light: 0.18 } }
-    raised(mut v, "go", label, 30.0, 6.0, 16.0, face, 12.5, ui.FACE_SEMIBOLD, if off { 0x868686 } else { 0xffffff }, off, msg)
+    raised(mut v, "go", label, 30.0, 6.0, 16.0, face, 12.5, ui.FACE_SEMIBOLD, if off { 0x868686 } else { 0xffffff }, off, false, msg)
 }
 
 /// A row of choices where exactly one is on.

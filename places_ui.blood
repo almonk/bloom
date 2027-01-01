@@ -22,8 +22,7 @@ fn draw_places(l: Lab, mut v: ui.View<Msg>) {
             }
             let title = if l.filter == ALL { "Places" } else { "Places in “${ui.tokens.fit(l.place_name(), 30, .Right)}”" }
             carved(mut v, "title", title, .Hug, 12.0, ui.FACE_SEMIBOLD, .Center, 0xdedede)
-            v.row("right", ui.Box { w: .Fill, h: .Fill }) { mut _v => () }
-            typing_box(l, mut v, "place", TYPE_PLACE, "Find a place", l.world.text, "Find a place", .Fixed(if roomy { 190.0 } else { 150.0 }), 21.0)
+            v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => typing_box(l, mut v, "place", TYPE_PLACE, "Find a place", l.world.text, "Find a place", .Fixed(if roomy { 190.0 } else { 150.0 }), 21.0) }
         }
         hairline_h(mut v, "m1")
         v.rect("sea", ui.Box { h: .Fill, style: sea })

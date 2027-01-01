@@ -98,3 +98,37 @@ test "progress in the bar never squeezes its buttons" {
         }
     }
 }
+
+priv fn middle(r: ui.Rect) -> f32 { r.x + r.w / 2.0 }
+
+test "what stands in the middle of a bar is in the middle of it" {
+    provide { std.sys.Host, Dark } {
+        for size in [(1040.0f32, 680.0f32), (1240.0, 740.0), (1600.0, 900.0)] {
+            for narrowed in [false, true] {
+                for mapped in [false, true] {
+                    let d = desk()?
+                    d.lab.resize(size.0, size.1, 2.0)
+                    d.lab.world.on = mapped
+                    d.lab.world.stale = false
+                    if narrowed { d.lab.query.fav = true }
+                    let sh = ui.FakeShell {}
+                    let w = ui.Scene.open<Msg>(4096, size.0, size.1)
+                    w.step_with(d, mut sh, ui.OutlineText {}, show)
+                    let main = ui.key("root").child("lab").child("main")
+                    let bar = main.child("status")
+                    let count = spot(w, bar.child("count"))
+                    if !near_enough(middle(count), middle(spot(w, bar))) { let _ = dbg("count ${size.0} $narrowed $mapped: ${middle(count)} of ${middle(spot(w, bar))}") }
+                    assert near_enough(middle(count), middle(spot(w, bar)))
+                    let rates = bar.child("left").child(if narrowed { "Filtered" } else { "All but rejected" })
+                    assert right_edge(spot(w, rates)) < count.x
+                    assert spot(w, bar.child("right").child("size")).x > right_edge(count)
+                    if mapped {
+                        let top = main.child("world").child("top")
+                        assert near_enough(middle(spot(w, top.child("title"))), middle(spot(w, top)))
+                        assert near_enough(right_edge(spot(w, top.child("right").child("place"))), right_edge(spot(w, top)) - 10.0)
+                    }
+                }
+            }
+        }
+    }
+}

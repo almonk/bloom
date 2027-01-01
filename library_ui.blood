@@ -97,11 +97,11 @@ pub fn Lab.field_id(l: Lab) -> ui.Id {
             let at = (l.side_rows().find_index { r => r.group == l.renaming && r.filter == GROUP }) ?? 0
             root.child("lab").child("films").child("side").child("rows").index(at).child("r").child("name")
         }
-        2 => root.child("lab").child("main").child("status").child("search")
+        2 => root.child("lab").child("main").child("status").child("right").child("search")
         3 => root.child("hud").child("over").child("at").child("panel").child("body").child("word")
         4 => root.child("lab").child("films").child("about").child("list").child("Caption").child("caption")
         5 => root.child("hud").child("over").child("at").child("panel").child("body").child("text").child("rule")
-        6 => root.child("lab").child("main").child("world").child("top").child("place")
+        6 => root.child("lab").child("main").child("world").child("top").child("right").child("place")
         _ => root.child("lab").child("films").child("saved").child("rows").child("name")
     }
 }
@@ -281,7 +281,7 @@ fn draw_stars(mut v: ui.View<Msg>, now: i64, off: bool, bare: bool) {
 fn lit_button(mut v: ui.View<Msg>, label: str, on: bool, msg: Msg) {
     if !on { small_button(mut v, label, false, msg); return }
     let face = Metal { top: 0xc4c4c4, bottom: 0xd6d6d6, edge: 0x1c1c1c, light: 0.4 }
-    raised(mut v, label, label, 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, 0x1a1a1a, false, msg)
+    raised(mut v, label, label, 21.0, 4.0, 9.0, face, 11.0, ui.FACE_MEDIUM, 0x1a1a1a, false, false, msg)
 }
 
 fn draw_progress(l: Lab, mut v: ui.View<Msg>) {
@@ -343,8 +343,8 @@ fn draw_status(l: Lab, mut v: ui.View<Msg>) {
             if decks || l.exporting { return }
             if all > 0 && !tight { draw_size(l, mut v); v.spacer("g", .Fixed(2.0), .Fixed(1.0)) }
             if l.filtering() { small_button(mut v, "Clear", false, lib_msg(.ClearSearch)) }
+            typing_box(l, mut v, "search", TYPE_SEARCH, "Search", l.query.text, "Search", .Fixed(130.0), 21.0)
         }
-        if !decks && !l.exporting { typing_box(l, mut v, "search", TYPE_SEARCH, "Search", l.query.text, "Search", .Fixed(130.0), 21.0) }
     }
 }
 

@@ -240,7 +240,7 @@ test "the library panel, details, projects and floating panels fit the smallest 
                 let bar = spot(w, ui.key("root").child("lab").child("main").child(if scene == "bare" { "viewer" } else { "status" }))
                 if right_edge(bar) > size.0 + 0.5 || bottom(bar) > size.1 + 0.5 { let _ = dbg("$scene at ${size.0}") }
                 assert right_edge(bar) <= size.0 + 0.5 && bottom(bar) <= size.1 + 0.5
-                if scene != "projects" && scene != "bare" { let s = spot(w, ui.key("root").child("lab").child("main").child("status").child("search")); if right_edge(s) > size.0 { let _ = dbg("$scene search ${size.0}") }; assert right_edge(s) <= size.0 }
+                if scene != "projects" && scene != "bare" { let s = spot(w, ui.key("root").child("lab").child("main").child("status").child("right").child("search")); if right_edge(s) > size.0 { let _ = dbg("$scene search ${size.0}") }; assert right_edge(s) <= size.0 }
                 if hud { let p = spot(w, ui.key("root").child("hud").child("over").child("at").child("panel")); assert bottom(p) <= size.1 && right_edge(p) <= size.0 }
             }
         }

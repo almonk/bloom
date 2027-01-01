@@ -101,7 +101,7 @@ test "the bars around the map line up with where the map is laid" {
                 let strip = spot(w, ui.key("root").child("floats").child("over").child("strip").child("face"))
                 assert strip.x > r.x + 40.0 && right_edge(strip) < size.0
                 press(mut w, mut d, spot(w, page.child("foot").child("right").child("Satellite")))
-                press(mut w, mut d, spot(w, page.child("top").child("place")))
+                press(mut w, mut d, spot(w, page.child("top").child("right").child("place")))
                 assert d.asked.len() == 2 && d.asked[0] is .Lab { m: .Lib { m: .World { m: .Look { kind: 1 } } } } && d.asked[1] is .Lab { m: .Lib { m: .Type { what: 6 } } }
             }
         }
