@@ -32,6 +32,9 @@ brings back the usual size. The Rotate buttons, or [ and ], turn the selected ph
 Opening a photo from the grid, and going back, flies it between the two places (flight.blood); GR_LABTEST=flight films it. With Reduce
 Motion on in macOS it switches at once.
 
+A RAW and the JPEG shot with it are one photo. J, or Camera JPEG in the toolbar, shows the camera's JPEG in place of the developed RAW, and
+stays on while you step through the photos. Edits and exports always use the RAW.
+
 Settings (Command-comma): one slider makes the whole window anything from black to Aperture's light metal. Colours are written for
 the middle, the standard dark look, and turned by tone.blood, which keeps every label readable on the way.
 

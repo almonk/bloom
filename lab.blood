@@ -86,7 +86,7 @@ pub enum LabMsg {
     Favourite, Remove, Delete, Trash, TrashNo, Filter { ix: u64 }, Order, Grid, Open { at: u64 }
     Light { ix: u64 }, Glass { ix: u64 }, Cross, SaveLook, UseLook { ix: u64 }, DropLook, Rename, Named
     Brush { ix: u64 }, SpotDrag { kind: ui.DragKind, x: f32, y: f32 }, SpotSize { value: f32 }, SpotEv { value: f32 }, SpotRemove
-    Before, Zoom, Full, Undo, Redo, Scroll { by: f32 }, Loupe { m: LoupeMsg }, Nav { m: NavMsg }, Lib { m: LibMsg }
+    Before, Jpeg, Zoom, Full, Undo, Redo, Scroll { by: f32 }, Loupe { m: LoupeMsg }, Nav { m: NavMsg }, Lib { m: LibMsg }
     Drag { kind: ui.DragKind, x: f32, y: f32, dx: f32, dy: f32 }, Stop, AddFolder
     Turn { right: bool }, Crop, CropCancel, CropReset, CropFlip, CropRatio { ix: u64 }, CropAngle { value: f32 }, CropDrag { kind: ui.DragKind, x: f32, y: f32, dx: f32, dy: f32, near_x: f32, near_y: f32 }
     Export, ExportClose, ExportGo, ExportPick { ix: u64 }, ExportBorder { ix: u64 }, ExportFolder, Sheets, Anchor { ix: u64, kind: ui.DragKind, dx: f32, dy: f32, w: f32, h: f32 }
@@ -148,6 +148,8 @@ pub struct Lab {
     films: Vec<Tile> = []
     settle: u64 = 0
     before: bool = false
+    jpeg: bool = false // what shows instead is the JPEG the camera made, not the RAW without its film
+    twins: Map<str, str> // the JPEG beside each RAW that has one
     zoom: bool = false
     level: f64 = 1.0 // screen pixels for each photo pixel while zoomed
     asked_level: f64 = 0.0
@@ -156,6 +158,8 @@ pub struct Lab {
     main_at: Patch = Patch {} // and which part of the crop it shows, in photo pixels
     asked_look: Look = Look {}
     main_look: Look = Look {}
+    asked_from: str = "" // the JPEG it was made from, if it wasn't the photo's own file
+    main_from: str = ""
     base: Print = Print { path: "", tile: Tile.empty(), edge: 0, look: Look {} } // the whole photo, kept under the sharp part while zoomed
     readied: str = "" // the photo already decoded at full size
     nav: Nav = Nav {}
@@ -186,6 +190,7 @@ pub struct Lab {
     hist: ui.ImageId
     info: str = ""
     info_for: str = ""
+    info_from: str = ""
     photo_w: f64 = 6192.0
     photo_h: f64 = 4128.0
     batch: Vec<Batch> = []
@@ -304,7 +309,7 @@ const FAMILIES: [str; 5] = ["Colour negative", "Slide", "Cinema", "Black and whi
 
 pub fn Lab.new(root: str, store: str, out: str) -> Lab {
     let pack = Pack { cmf: [], primaries: [], d55: [], tungsten: [], d50: [], projector: [], enlarger: [], films: [], papers: [] }
-    Lab { pack, root: root.clone(), store: store.clone(), looks: Map.new(), favs: Set.new(), gone: Set.new(), main: Tile.empty(), out: out.clone(), hist: ui.ImageId.none(), loupe: Loupe.new(), world: World.new(), tags: Map.new(), room: Set.new(), labels: Map.new(), facts: Map.new(), asked_facts: Set.new(), by_day_later: Set.new(), taken: Map.new(), held_tile: Tile.empty() }
+    Lab { pack, root: root.clone(), store: store.clone(), looks: Map.new(), favs: Set.new(), gone: Set.new(), main: Tile.empty(), out: out.clone(), hist: ui.ImageId.none(), loupe: Loupe.new(), world: World.new(), tags: Map.new(), room: Set.new(), labels: Map.new(), facts: Map.new(), asked_facts: Set.new(), by_day_later: Set.new(), taken: Map.new(), held_tile: Tile.empty(), twins: Map.new() }
 }
 
 /// Loads the film data and saved looks the first time the Lab is opened.
@@ -473,6 +478,23 @@ fn stem(path: str) -> str {
     name[0..name.len() - (if name.len() > 5 && name.byte(name.len() - 5) == '.' { 5 } else { 4 })].clone()
 }
 
+/// The JPEG beside each RAW, by the RAW's path.
+fn twins_of(found: Vec<str>) -> Map<str, str> {
+    let jpegs: Map<str, str> = Map.new()
+    for f in found { if std.text.lower(ending(f)) == ".jpg" { jpegs.insert(f[0..f.len() - 4].clone(), f.clone()) } }
+    let out: Map<str, str> = Map.new()
+    for f in found { if photo_kind(f) == 2 { if jpegs.lookup(f[0..f.len() - 4]) is .Some(j) { out.insert(f.clone(), j) } } }
+    out
+}
+
+fn Lab.has_twin(l: Lab) -> bool { l.focus < l.photos.len() && l.twins.lookup(l.photos[l.focus].path).is_some() }
+
+/// Whether the viewer shows the camera's JPEG.
+pub fn Lab.on_jpeg(l: Lab) -> bool { l.before && l.jpeg && l.has_twin() }
+
+/// The JPEG to show in place of a photo's own file, or nothing.
+fn Lab.stand_in(l: Lab, path: str) -> str { if l.on_jpeg() { l.twins.lookup(path) ?? "" } else { "" } }
+
 /// Finds every photo. When a RAW and a JPEG share a name, only the RAW is listed: it holds the real light.
 fn Lab.scan(mut l: Lab) needs { Dark, std.sys.Fs } {
     let found: Vec<str> = []
@@ -484,6 +506,7 @@ fn Lab.scan(mut l: Lab) needs { Dark, std.sys.Fs } {
     found.retain { f => once.insert(f.clone()) } // an added folder may sit inside another
     let raws: Set<str> = Set.new()
     for f in found { if photo_kind(f) == 2 { raws.insert(f[0..f.len() - 4].clone()) } }
+    l.twins = twins_of(found)
     found.retain { f => photo_kind(f) == 2 || !raws.contains(f[0..f.len() - 4].clone()) }
     l.files = move found
     // A removed photo deleted elsewhere must not hide a new one that later takes its name.
@@ -886,9 +909,10 @@ fn Lab.go(mut l: Lab, at: u64) {
     if at >= l.photos.len() || at == l.focus && l.photos[at].marked { return }
     if l.cropping { l.end_crop() }
     if !l.photos[at].marked { for i in 0..l.photos.len() { l.photos[i].marked = i == at } }
+    let jpeg = l.on_jpeg()
     l.focus = at
     l.zoom = false
-    l.before = false
+    l.before = jpeg && l.has_twin() // going through the JPEGs, the next one is a JPEG too
     l.editing = 0
     l.show_focus()
     l.refresh_focus()
@@ -1086,7 +1110,16 @@ pub fn Lab.on(mut l: Lab, m: LabMsg) needs { Dark, std.sys.Fs } {
             l.edit_some(0, true) { mut k => let _ = try k.spots.remove(at) }
             l.spot = 99
         }
-        .Before => { l.before = !l.before; l.main_dirty = true }
+        .Before => { l.before = !l.before || l.on_jpeg(); l.jpeg = false; l.main_dirty = true }
+        .Jpeg => {
+            if l.photos.is_empty() || l.grid || l.cropping || l.exporting || l.at_table() || l.filter == PROJECTS { return }
+            if !l.has_twin() { l.note = "No camera JPEG beside this photo"; return }
+            let on = !l.on_jpeg()
+            l.before = on
+            l.jpeg = on
+            l.brush = 0
+            l.main_dirty = true
+        }
         .Lib { m } => l.lib(m)
         .Nav { m } => l.nav_hears(m)
         .Loupe { m } => l.loupe_on(m, if m is .Toggle { Dark.loupe_pointer() } else { 0 })
@@ -1158,7 +1191,7 @@ pub fn Lab.on(mut l: Lab, m: LabMsg) needs { Dark, std.sys.Fs } {
                 l.recrop { mut k => k.set_frame(f) }
             }
         }
-        .Export => { if l.cropping { l.end_crop() }; l.exporting = true; l.brush = 0; l.grid = false; l.zoom = false; l.full = false; l.note = ""; l.outdate_shapes() }
+        .Export => { if l.cropping { l.end_crop() }; if l.on_jpeg() { l.before = false }; l.exporting = true; l.brush = 0; l.grid = false; l.zoom = false; l.full = false; l.note = ""; l.outdate_shapes() }
         .ExportClose => { l.exporting = false; l.main_dirty = true }
         .ExportGo => { l.start_batch(); l.exporting = false; l.main_dirty = true }
         .ExportPick { ix } => { l.sizes[ix] = !l.sizes[ix]; l.unsaved = true }
@@ -1275,7 +1308,8 @@ fn collect_tile(mut t: Tile, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool nee
 /// Shooting data for the photo on screen: "6192x4128|ISO 500  f/2.8 ...".
 fn Lab.read_info(mut l: Lab) needs { Dark } {
     let buf: Vec<u8> = Vec.filled(512, 0u8)
-    let n = Dark.info(l.photos[l.focus].path, mut buf)
+    l.info_from = l.stand_in(l.photos[l.focus].path)
+    let n = Dark.info(if l.info_from.is_empty() { l.photos[l.focus].path } else { l.info_from }, mut buf)
     let parts = (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split("|")
     l.info_for = l.photos[l.focus].path.clone()
     if parts.len() < 3 { l.info = ""; return }
@@ -1308,12 +1342,12 @@ pub fn Lab.pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool need
         // The first close-up goes on top of the whole photo instead of taking its place.
         if l.asked_level > 0.0 && l.main_level == 0.0 && !l.main_whole && l.shown == l.asked && !l.main.image.is_none() && Dark.state(l.main.req) == 1 {
             l.drop_base()
-            l.base = Print { path: l.shown.clone(), tile: Tile { image: l.main.image, w: l.main.w, h: l.main.h, state: .Ready }, edge: l.edge, look: l.main_look.clone() }
+            l.base = Print { path: l.shown.clone(), tile: Tile { image: l.main.image, w: l.main.w, h: l.main.h, state: .Ready }, edge: l.edge, look: l.main_look.clone(), from: l.main_from.clone() }
             l.main.image = ui.ImageId.none()
         }
         if collect_tile(mut l.main, mut sh, mut pixels) {
             l.main_busy = false
-            if l.main.state == .Ready || l.main.state == .Failed { l.main_whole = l.asked_whole; l.main_level = l.asked_level; l.main_at = l.asked_at; l.main_look = l.asked_look.clone(); l.shown = l.asked.clone(); l.waited = 0 }
+            if l.main.state == .Ready || l.main.state == .Failed { l.main_whole = l.asked_whole; l.main_level = l.asked_level; l.main_at = l.asked_at; l.main_look = l.asked_look.clone(); l.main_from = l.asked_from.clone(); l.shown = l.asked.clone(); l.waited = 0 }
             changed = true
             if l.focus < l.photos.len() && l.shown != l.photos[l.focus].path { l.main_dirty = true }
             if Dark.histogram(mut pixels, HIST_W.to_u32(), HIST_H.to_u32()) == 1 { l.hist = sh.replace_image(l.hist, pixels.view_of()[0..HIST_W * HIST_H * 4], HIST_W, HIST_H) }
@@ -1335,10 +1369,11 @@ pub fn Lab.pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool need
         let h = if l.zoom { std.f64.min((vh * l.scale).to_f64() / l.level, ZOOM_H.to_f64() / shrink).to_u64().to_u32() } else { 0u32 }
         let size = if l.zoom { std.f64.round(shrink * 100.0).to_u64() } else { l.edge }
         l.asked_level = if l.zoom { l.level } else { 0.0 }
-        if l.info_for != l.photos[l.focus].path { l.read_info() }
+        l.asked_from = l.stand_in(l.asked)
+        if l.info_for != l.asked || l.info_from != l.asked_from { l.read_info() }
         l.asked_at = l.window_at(w.to_f64(), h.to_f64(), size)
         l.asked_look = l.nav_look()
-        l.main.req = Dark.render(0, l.photos[l.focus].path, p, shape, size.to_u32(), w, h, l.cx.to_f32(), l.cy.to_f32())
+        l.main.req = Dark.render(0, if l.asked_from.is_empty() { l.asked } else { l.asked_from }, p, shape, size.to_u32(), w, h, l.cx.to_f32(), l.cy.to_f32())
         l.main_busy = true
         l.main_dirty = false
     }
@@ -1772,17 +1807,17 @@ fn draw_caption(l: Lab, mut v: ui.View<Msg>, w: f32) {
     let p = l.photos[l.focus]
     let bg = v.style(ui.Style { bg: .Some(rgb(bed(v, 0x121212))), clip_children: true, transition: .Snap, opacity: if l.fly.on { std.f32.clamp(l.aloft().1 * 2.0 - 1.0, 0.0, 1.0) } else { 1.0 } })
     v.row("caption", ui.Box { w: .Fixed(w), h: .Fixed(CAPTION_H), align: .Center, gap: 10.0, pad: ui.Insets.xy(9.0, 0.0), style: bg }) { mut v =>
-        v.text_box("n", if p.raw { "${p.name} RAW" } else { p.name }, .Hug, .Hug, bed_style(mut v, 11.0, ui.FACE_SEMIBOLD, TEXT))
+        v.text_box("n", if l.on_jpeg() { "${p.name} JPEG" } else if p.raw { "${p.name} RAW" } else { p.name }, .Hug, .Hug, bed_style(mut v, 11.0, ui.FACE_SEMIBOLD, TEXT))
         v.row("f", ui.Box { w: .Fill }) { mut v => if w > 330.0 && l.pack.film(p.look.film) is .Some(ix) { v.text_box("t", l.pack.films[ix].name, .Hug, .Hug, bed_style(mut v, 11.0, ui.FACE_REGULAR, AMBER)) } }
         if w > 220.0 { draw_stars(mut v, p.stars, false, true) }
     }
 }
 
-fn draw_original(mut v: ui.View<Msg>) {
+fn draw_original(l: Lab, mut v: ui.View<Msg>) {
     let tag = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(9.0, 4.0), bg: .Some(ui.Color.from_rgb(0x161616, 0.82)) })
     let ink = raw_style(mut v, 11.0, ui.FACE_MEDIUM, WHITE)
     v.row("tag", ui.Box { pad: ui.Insets.xy(12.0, 12.0) }) { mut v =>
-        v.row("bg", ui.Box { w: .Hug, style: tag }) { mut v => v.text_box("t", "Original", .Hug, .Hug, ink) }
+        v.row("bg", ui.Box { w: .Hug, style: tag }) { mut v => v.text_box("t", if l.on_jpeg() { "Camera JPEG" } else { "Original" }, .Hug, .Hug, ink) }
     }
 }
 
@@ -1825,13 +1860,13 @@ fn draw_picture(l: Lab, mut v: ui.View<Msg>) {
         return
     }
     if l.several() {
-        v.stack("viewer", ui.Box { h: .Fill, style: bg }) { mut v => draw_several(l, mut v, width, height); if l.before { draw_original(mut v) } }
+        v.stack("viewer", ui.Box { h: .Fill, style: bg }) { mut v => draw_several(l, mut v, width, height); if l.before { draw_original(l, mut v) } }
         return
     }
     if l.zoom && l.shown == l.photos[l.focus].path && l.info_for == l.shown && l.main.state != .Failed && !whole.image.is_none() {
         v.stack("viewer", ui.Box { h: .Fill, style: bg }) { mut v =>
             draw_zoomed(l, mut v, width, height)
-            if l.before { draw_original(mut v) }
+            if l.before { draw_original(l, mut v) }
             draw_nav(l, mut v)
         }
         v.on_input(|move e| l.loupe_hears(e, .View))
@@ -1867,7 +1902,7 @@ fn draw_picture(l: Lab, mut v: ui.View<Msg>) {
             v.col("bar", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 14.0 } }) { mut v => draw_crop_bar(l, mut v, width) }
         }
         if l.before {
-            draw_original(mut v)
+            draw_original(l, mut v)
         }
         draw_nav(l, mut v)
     }
@@ -2102,6 +2137,7 @@ fn lab_keys(l: Lab, mut v: ui.View<Msg>) {
     v.key(.Left, ui.Mods {}, lab_msg(LabMsg.Step { by: -1 }))
     v.key(.Right, ui.Mods {}, lab_msg(LabMsg.Step { by: 1 }))
     v.key(.Char { ch: 'b' }, ui.Mods {}, lab_msg(LabMsg.Before))
+    v.key(.Char { ch: 'j' }, ui.Mods {}, lab_msg(LabMsg.Jpeg))
     v.key(.Char { ch: 'z' }, ui.Mods {}, lab_msg(LabMsg.Zoom))
     v.key(.Char { ch: 'f' }, ui.Mods {}, lab_msg(LabMsg.Full))
     v.key(.Char { ch: 'a' }, ui.Mods { cmd: true }, lab_msg(LabMsg.MarkAll))

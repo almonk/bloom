@@ -94,7 +94,7 @@ fn Lab.several_due(l: Lab) -> Option<(str, u64)> {
         let px = std.num.max(r.w, r.h) * l.scale
         let edge: u64 = if px <= 440.0 { 420 } else if px <= 950.0 { 900 } else if px <= 1700.0 { 1600 } else { 2600 }
         if (l.prints.find_index { t => t.path == p.path }) is .Some(i) {
-            if l.prints[i].tile.state == .Loading || (l.prints[i].edge >= edge && l.prints[i].look == p.look && l.prints[i].plain == l.before) { continue }
+            if l.prints[i].tile.state == .Loading || (l.prints[i].edge >= edge && l.prints[i].look == p.look && l.prints[i].plain == l.before && l.prints[i].from == l.stand_in(p.path)) { continue }
         }
         return .Some((p.path.clone(), edge))
     }

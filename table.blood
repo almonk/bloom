@@ -445,7 +445,7 @@ pub fn Lab.table_on(mut l: Lab, m: TableMsg) needs { Dark, std.sys.Fs } {
 // ------------------------------------------------------------------ Pictures
 
 /// A photo developed for the table, at the size and look it was last asked for.
-pub struct Print { path: str, tile: Tile, edge: u64, look: Look, plain: bool = false }
+pub struct Print { path: str, tile: Tile, edge: u64, look: Look, plain: bool = false, from: str = "" }
 
 /// Long edge worth rendering for a photo at this zoom, in steps so small changes ask for nothing.
 fn Lab.print_edge(l: Lab, a: Area) -> u64 {
@@ -512,7 +512,9 @@ fn Lab.pump_prints(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool n
         l.prints[at].look = ph.look.clone()
         let plain = l.before && l.several()
         l.prints[at].plain = plain
-        l.prints[at].tile.req = Dark.render(1, path, l.recipe(ph, if plain { "" } else { ph.look.film }), geometry(ph.look, 0.0, 0, 0, 0, false, false), l.prints[at].edge.to_u32(), 0u32, 0u32, 0.5f32, 0.5f32)
+        let from = if plain { l.stand_in(path) } else { "" }
+        l.prints[at].from = from.clone()
+        l.prints[at].tile.req = Dark.render(1, if from.is_empty() { path } else { from }, l.recipe(ph, if plain { "" } else { ph.look.film }), geometry(ph.look, 0.0, 0, 0, 0, false, false), l.prints[at].edge.to_u32(), 0u32, 0u32, 0.5f32, 0.5f32)
         l.prints[at].tile.state = .Loading
         flying += 1
     }

@@ -33,6 +33,7 @@ pub struct Loupe {
     still: u64 = 0 // ticks since a new photo came under the ring
 
     path: str = "" // the photo on the glass
+    from: str = "" // the camera's JPEG of it, when that is what shows
     at_x: f64 = 0.5
     at_y: f64 = 0.5
     photo_w: f64 = 1.0 // full size, upright, before cropping
@@ -308,6 +309,9 @@ fn Lab.loupe_look(l: Lab, at: u64) -> Look {
     k
 }
 
+/// The JPEG the lens should read instead of the photo's own file, or nothing.
+fn Lab.loupe_from(l: Lab, at: u64) -> str { if at == l.focus || l.several() { l.stand_in(l.photos[at].path) } else { "" } }
+
 fn Lab.loupe_photo(l: Lab) -> Option<u64> { l.photos.find_index { p => p.path == l.loupe.path } }
 
 fn Lab.loupe_crop(l: Lab, at: u64) -> (f64, f64) {
@@ -379,12 +383,12 @@ fn Lab.loupe_soft(mut l: Lab, at: u64) needs { Dark } {
     } else if l.at_table() || l.several() {
         if (l.prints.find_index { t => t.path == l.photos[at].path }) is .Some(i) {
             let t = l.prints[i]
-            if t.tile.state == .Ready && t.look == l.photos[at].look && t.plain == l.before && Dark.loupe_base(t.tile.req) == 1 { l.loupe_base_is(t.tile.req, cw, ch); return }
+            if t.tile.state == .Ready && t.look == l.photos[at].look && t.plain == l.before && t.from == l.loupe.from && Dark.loupe_base(t.tile.req) == 1 { l.loupe_base_is(t.tile.req, cw, ch); return }
         }
     }
     // While the viewer redraws, its last picture still beats a thumbnail.
     if at == l.focus && l.main_busy && l.loupe.base_on { return }
-    if at == l.focus && !l.zoom && l.main_level == 0.0 && !l.main_whole && l.shown == l.photos[at].path && l.main.state == .Ready && Dark.loupe_base(l.main.req) == 1 {
+    if at == l.focus && !l.zoom && l.main_level == 0.0 && !l.main_whole && l.shown == l.photos[at].path && l.main_from == l.loupe.from && l.main.state == .Ready && Dark.loupe_base(l.main.req) == 1 {
         l.loupe.base = Patch { w: cw, h: ch }
         l.loupe.base_req = l.main.req
         l.loupe.base_on = true
@@ -417,8 +421,10 @@ pub fn Lab.loupe_pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> boo
         return true
     }
     if l.loupe_spot() is .Some(s) {
+        let from = l.loupe_from(s.at)
+        if from != l.loupe.from { l.loupe_forget(); l.loupe.from = from.clone() }
         if l.photos[s.at].path != l.loupe.path {
-            let (fw, fh) = photo_size(l.photos[s.at].path)
+            let (fw, fh) = photo_size(if from.is_empty() { l.photos[s.at].path } else { from })
             let (w, h) = l.photos[s.at].look.stood(fw, fh)
             l.loupe_look_at(s, w, h)
             // The proportions are known now, so place the spot again.
@@ -439,7 +445,7 @@ pub fn Lab.loupe_pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> boo
             let (cw, ch) = l.loupe_crop(at)
             let k = l.loupe_look(at)
             // Aimed at the middle of the first pixel, so rounding can't land on its neighbour.
-            l.loupe.req = Dark.render(2, l.loupe.path, l.recipe(l.photos[at], k.film), geometry(k, 0.0, 0, 0, 0, false, false), 0u32, want.w.to_u32(), want.h.to_u32()
+            l.loupe.req = Dark.render(2, if l.loupe.from.is_empty() { l.loupe.path } else { l.loupe.from }, l.recipe(l.photos[at], k.film), geometry(k, 0.0, 0, 0, 0, false, false), 0u32, want.w.to_u32(), want.h.to_u32()
                 ((want.x + 0.5 + want.w / 2.0) / cw).to_f32(), ((want.y + 0.5 + want.h / 2.0) / ch).to_f32())
             l.loupe.asked = want
             l.loupe.asked_look = k

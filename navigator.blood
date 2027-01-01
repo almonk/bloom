@@ -163,7 +163,7 @@ pub fn Lab.nav_hears(mut l: Lab, m: NavMsg) {
 /// The look the map should have: the photo's own, or without its film while the original is shown.
 fn Lab.nav_look(l: Lab) -> Look { let k = l.photos[l.focus].look.clone(); if l.before { k.film = "" }; k }
 
-fn Lab.map_due(l: Lab) -> bool { l.nav_on_show() && !l.main_busy && !l.main_dirty && l.map.tile.state != .Loading && (l.map.path != l.photos[l.focus].path || l.map.look != l.nav_look()) }
+fn Lab.map_due(l: Lab) -> bool { l.nav_on_show() && !l.main_busy && !l.main_dirty && l.map.tile.state != .Loading && (l.map.path != l.photos[l.focus].path || l.map.look != l.nav_look() || l.map.from != l.stand_in(l.map.path)) }
 pub fn Lab.map_busy(l: Lab) -> bool { l.map.tile.state == .Loading || l.map_due() }
 
 fn Lab.drop_map(mut l: Lab) {
@@ -178,18 +178,22 @@ fn Lab.drop_base(mut l: Lab) {
     l.base = Print { path: "", tile: Tile.empty(), edge: 0, look: Look {} }
 }
 
-fn Lab.base_due(l: Lab) -> bool { l.zoom && !l.base.path.is_empty() && !l.main_busy && !l.main_dirty && l.base.tile.state != .Loading && l.focus < l.photos.len() && l.base.path == l.photos[l.focus].path && l.base.look != l.nav_look() }
+fn Lab.base_due(l: Lab) -> bool { l.zoom && !l.base.path.is_empty() && !l.main_busy && !l.main_dirty && l.base.tile.state != .Loading && l.focus < l.photos.len() && l.base.path == l.photos[l.focus].path && (l.base.look != l.nav_look() || l.base.from != l.stand_in(l.base.path)) }
 pub fn Lab.base_busy(l: Lab) -> bool { l.base.tile.state == .Loading || l.base_due() }
 
 /// Lets go of the picture beneath once nothing needs it, and redoes it when the look has changed.
 fn Lab.pump_base(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool needs { Dark, ui.WindowHost } {
     // Zooming in should not have to wait for the photo to be read at full size.
-    if !l.main_busy && !l.grid && l.filter != PROJECTS && l.focus < l.photos.len() && l.main.state == .Ready && l.shown == l.photos[l.focus].path && l.readied != l.shown { l.readied = l.shown.clone(); Dark.ready(l.readied) }
+    if !l.main_busy && !l.grid && l.filter != PROJECTS && l.focus < l.photos.len() && l.main.state == .Ready && l.shown == l.photos[l.focus].path && !l.main_dirty {
+        let file = if l.main_from.is_empty() { l.shown.clone() } else { l.main_from.clone() }
+        if l.readied != file { l.readied = file; Dark.ready(l.readied) }
+    }
     if !l.base.path.is_empty() && (l.main_level == 0.0 || l.base.path != l.shown) { l.drop_base(); return true }
     let changed = l.base.tile.state == .Loading && collect_tile(mut l.base.tile, mut sh, mut pixels)
     if !l.base_due() { return changed }
     l.base.look = l.nav_look()
-    l.base.tile.req = Dark.render(1, l.base.path, l.recipe(l.photos[l.focus], l.base.look.film), geometry(l.base.look, 0.0, 0, 0, 0, false, false), l.edge.to_u32(), 0u32, 0u32, 0.5f32, 0.5f32)
+    l.base.from = l.stand_in(l.base.path)
+    l.base.tile.req = Dark.render(1, if l.base.from.is_empty() { l.base.path } else { l.base.from }, l.recipe(l.photos[l.focus], l.base.look.film), geometry(l.base.look, 0.0, 0, 0, 0, false, false), l.edge.to_u32(), 0u32, 0u32, 0.5f32, 0.5f32)
     l.base.tile.state = .Loading
     changed
 }
@@ -200,7 +204,8 @@ pub fn Lab.pump_map(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool 
     if !l.map_due() { return changed }
     l.map.path = l.photos[l.focus].path.clone()
     l.map.look = l.nav_look()
-    l.map.tile.req = Dark.render(1, l.map.path, l.recipe(l.photos[l.focus], l.map.look.film), geometry(l.map.look, 0.0, 0, 0, 0, false, false), 420u32, 0u32, 0u32, 0.5f32, 0.5f32)
+    l.map.from = l.stand_in(l.map.path)
+    l.map.tile.req = Dark.render(1, if l.map.from.is_empty() { l.map.path } else { l.map.from }, l.recipe(l.photos[l.focus], l.map.look.film), geometry(l.map.look, 0.0, 0, 0, 0, false, false), 420u32, 0u32, 0u32, 0.5f32, 0.5f32)
     l.map.tile.state = .Loading
     changed
 }
