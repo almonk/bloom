@@ -23,6 +23,7 @@ extern service Dark {
     fn sheet_save(job: u32, dest: [u8]) = "lab_sheet_save"
     fn sheet_done(job: u32) -> u32 = "lab_sheet_done"
     fn sheet_end(job: u32, wait: i32) -> u32 = "lab_sheet_end"
+    fn raf_lift(path: [u8]) -> f32 = "lab_raf_lift"
     fn histogram(mut out: [u8], w: u32, h: u32) -> i32 = "lab_histogram"
     fn info(path: [u8], mut out: [u8]) -> u64 = "lab_info"
     fn trash(path: [u8]) -> i32 = "lab_trash"
