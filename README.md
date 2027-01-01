@@ -44,9 +44,17 @@ appear by themselves. The map comes from Apple; the photos stay on your Mac.
 
 ## Bring photos in from anywhere
 
-The camera, a memory card, the Photos app or any folder, straight into a project. Photos you already have are left out.
+Plug in the camera and its photos are there to choose from. New ones are checked already, and the ones you have are left alone.
+Everything goes straight into a project, with a caption and keywords if you like.
 
-<img src="docs/images/import.jpg" alt="Choosing photos from a folder, with the sources on the left and the new project's name on the right">
+<img src="docs/images/import-camera.jpg" alt="Photos on a GR IV HDF, the new ones checked and the ones already in the library faded">
+
+<table>
+<tr><td width="50%"><img src="docs/images/import-photos.jpg" alt="An album from the Photos app, ready to import"></td><td width="50%"><img src="docs/images/import-card.jpg" alt="The photos on a memory card"></td></tr>
+<tr><td><b>The Photos app.</b> Pick an album or a few photos. Bloom copies the originals and never changes your Photos library.</td><td><b>Memory cards.</b> Everything on the card in one list, with a project for each day.</td></tr>
+<tr><td><img src="docs/images/import.jpg" alt="A folder of photos, with the folders of this Mac in columns below"></td><td><img src="docs/images/import-large.jpg" alt="One photo shown large before it is imported"></td></tr>
+<tr><td><b>Any folder.</b> Find it in the columns, then copy its photos into Bloom or leave them where they are.</td><td><b>A closer look.</b> Double-click a photo to see it large before you decide.</td></tr>
+</table>
 
 ## Getting started
 
