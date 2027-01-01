@@ -19,6 +19,7 @@ pub struct Loupe {
     covered: bool = false // the shortcuts panel is over it, and a lens behind frosted glass only muddles the text
     open: bool = false
     seat: Seat = .Nowhere
+    tiled: bool = false // a grid tile has answered this move, and the grid behind it is about to
     x: f64 = 0.0 // the ring, in points
     y: f64 = 0.0
     parked: bool = false // the pointer has gone to the panels; the lens stays on its spot
@@ -252,7 +253,9 @@ pub fn Lab.loupe_on(mut l: Lab, m: LoupeMsg, pointer: u64) {
         .Close => l.loupe_close()
         .At { seat, x, y } => {
             if !l.loupe.open { return }
-            l.loupe.seat = seat
+            // A move over a tile reaches the tile first and then the grid behind it, which must not take the tile's place.
+            if !(seat == GRID_GAP && l.loupe.tiled) { l.loupe.seat = seat }
+            l.loupe.tiled = seat != GRID_GAP && seat is .Grid { .. }
             l.loupe.x = x.to_f64()
             l.loupe.y = y.to_f64()
             l.loupe.parked = false

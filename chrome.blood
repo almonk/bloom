@@ -153,7 +153,7 @@ fn shelf_tone(v: ui.View<Msg>, c: u32) -> u32 { lift(v, c, 158.0) }
 /// How far a section is folded out, 0 to 1, on its way to where it was asked to be. Asked again halfway, it turns round without a jump.
 fn folded_out(l: Lab, mut v: ui.View<Msg>, ix: u64) -> f32 {
     let to: f32 = if l.open[ix] { 1.0 } else { 0.0 }
-    if l.calm { to } else { std.f32.clamp(v.spring("fold $ix", to, ui.motion.SETTLE), 0.0, 1.0) }
+    if l.calm { to } else { std.f32.clamp(v.spring("fold $ix", to, motion.SETTLE), 0.0, 1.0) }
 }
 
 /// The box round what a section holds. On the way it is uncovered from under the section's bar, pushing down what follows; its height
