@@ -1,0 +1,20 @@
+namespace bloom
+
+test "a new library goes in Bloom, and one already in Ricoh GR stays there" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloom-folder")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        assert library_folder(dir, "$dir/state") == "$dir/Bloom"
+        std.sys.Fs.make_dir_all("$dir/Ricoh GR")?
+        assert library_folder(dir, "$dir/state") == "$dir/Ricoh GR"
+        // A folder that happens to be called Bloom doesn't hide the photos of an older library.
+        std.sys.Fs.make_dir_all("$dir/Bloom")?
+        std.sys.Fs.make_dir_all("$dir/state")?
+        std.sys.write_text("$dir/state/lab.json", "{\"out\":\"$dir/Ricoh GR/Film Lab\"}")?
+        assert library_folder(dir, "$dir/state") == "$dir/Ricoh GR"
+        // Nor does a Ricoh GR folder made later hide those of a new one.
+        std.sys.write_text("$dir/state/lab.json", "{\"out\":\"$dir/Bloom/Film Lab\"}")?
+        assert library_folder(dir, "$dir/state") == "$dir/Bloom"
+    }
+}
