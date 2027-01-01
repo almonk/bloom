@@ -11,7 +11,13 @@ S=[("film","The look of real film","Twenty-five film stocks, from Portra to Tri-
 ("adjust","Adjust it like a darkroom","Exposure, grain, halation, push and print contrast, all without touching the original.","Two cameras"),
 ("crop","Straighten up and crop","Square, 4:5, 16:9, even XPan. Your original stays whole.","Plane wreck"),
 ("export","Ready for Instagram, or for print","Export full size and every Instagram shape in one go.","Brooklyn"),
-("light","As light or dark as you like","One slider takes the whole app from daylight grey to black.","Red church")]
+("light","As light or dark as you like","One slider takes the whole app from daylight grey to black.","Red church"),
+("places","See where every photo was taken","Pins on a map. Drag photos onto it, or find a place by name.","Waterfall"),
+("cine","Film from the cinema","Motion picture stocks, with the red glow around lights that CineStill is known for.","Broadway"),
+("mono","Black and white with real grain","Tri-X, HP5, T-Max, Delta and more.","Highland road"),
+("navigator","Get right in there","Zoom to every pixel, with a small map of the photo to steer by.","Manarola"),
+("glass","The Loupe works in Compare too","Check the detail on either photo without leaving the pair.","Castle"),
+("shortcuts","Everything is a key away","Press ? to see every shortcut.","Shutters")]
 os.makedirs(OUT+"/Windows only",exist_ok=True); os.makedirs("html",exist_ok=True)
 CSS="""*{margin:0;box-sizing:border-box}html,body{width:1440px;height:900px;overflow:hidden;background:transparent}
 .bg{position:absolute;inset:-170px;background-size:cover;background-position:center;filter:blur(46px) saturate(.9) brightness(.62)}

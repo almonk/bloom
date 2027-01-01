@@ -537,7 +537,7 @@ int32_t gr_is_small(void) { return getenv("GR_SMALL") != NULL; }
 void gr_test_resize(uint32_t w, uint32_t h) { // the same path as dragging the window's corner
     NSWindow *win = nil;
     for (NSWindow *x in NSApp.windows) if (x.isVisible && x.styleMask & NSWindowStyleMaskResizable) win = x;
-    NSRect f = [win frameRectForContentRect:NSMakeRect(0, 0, w, h)]; f.origin = NSMakePoint(20, 40);
+    NSRect f = [win frameRectForContentRect:NSMakeRect(0, 0, w, h)]; f.origin = NSMakePoint(20, 110); // clear of the Dock
     [win setFrame:f display:YES];
 }
 int32_t gr_is_sizetest(void) { return getenv("GR_SIZETEST") != NULL; }

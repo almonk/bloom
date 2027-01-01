@@ -27,6 +27,8 @@ Projects, folders, albums and smart albums, with stars, keywords, captions, stac
 **Places** puts photos on a map, as Aperture did: drag them from the filmstrip onto it, or find a place by name. Photos that carry a position
 appear by themselves. The map comes from Apple; the photos stay on your Mac.
 
+<img src="docs/images/places.jpg" alt="Photos of Iceland as pins on a map, with the trip's photos below">
+
 <table>
 <tr><td width="50%"><img src="docs/images/projects.jpg" alt="Projects, each with its cover"></td><td width="50%"><img src="docs/images/compare.jpg" alt="The same castle in colour and in black and white"></td></tr>
 <tr><td><b>Projects.</b> Every trip has a cover; move across it to leaf through.</td><td><b>Compare.</b> Hold your pick on the left and step through the rest.</td></tr>
@@ -34,6 +36,10 @@ appear by themselves. The map comes from Apple; the photos stay on your Mac.
 <tr><td><b>Light tables.</b> Lay a set out freely, then export it as one picture.</td><td><b>Crop.</b> Straighten, and crop to anything from square to XPan.</td></tr>
 <tr><td><img src="docs/images/export.jpg" alt="Export sizes for one photo"></td><td><img src="docs/images/light.jpg" alt="The window at its lightest"></td></tr>
 <tr><td><b>Export.</b> Full size in Display P3, and every Instagram shape, in one go.</td><td><b>Light or dark.</b> One slider, from black to Aperture's light metal.</td></tr>
+<tr><td><img src="docs/images/cine.jpg" alt="A New York street on motion picture film"></td><td><img src="docs/images/mono.jpg" alt="A Highland road on Tri-X, with the black and white films beside it"></td></tr>
+<tr><td><b>Cinema film.</b> Motion picture stocks, and the red glow around lights.</td><td><b>Black and white.</b> Tri-X, HP5, T-Max, Delta and more, with their grain.</td></tr>
+<tr><td><img src="docs/images/navigator.jpg" alt="Coloured houses at 100%, with a small map of the photo in the corner"></td><td><img src="docs/images/glass.jpg" alt="The Loupe over one of two photos being compared"></td></tr>
+<tr><td><b>Zoom.</b> Down to the pixel, with a small map of the photo to steer by.</td><td><b>Loupe in Compare.</b> Check the detail without leaving the pair.</td></tr>
 </table>
 
 ## Getting started

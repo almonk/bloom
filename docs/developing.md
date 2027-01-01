@@ -24,6 +24,8 @@ The window code is Blood; `native/` holds the Objective-C for macOS services and
 
     tools/promo_gallery.py PHOTOS OUT   # a sample library with projects, albums, ratings and films, from a folder of photos
     GR_LABTEST=promo                    # stages each feature on it, saves /tmp/gr-promo-shots
+                                        # Places waits while /tmp/gr-promo-shots/now exists: the window's own
+                                        # picture leaves the map out, so take one of the screen, then remove it
     tools/promo_frames.py               # frames those with captions
     tools/promo_wall.py                 # or sets them on a wallpaper; run it beside a copy of promo_frames.py named make.py
 
