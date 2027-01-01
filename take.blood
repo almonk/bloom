@@ -102,7 +102,7 @@ fn take_msg(move m: TakeMsg) -> Msg { Msg.Take { m } }
 // ------------------------------------------------------------------ Cameras
 
 /// A camera Bloom knows, from resources/cameras.json. Its icon is in resources/icons.
-@derive(std.Json) pub struct Camera { name: str, model: str = "", vendor: str = "", icon: str, look: str = "" }
+@derive(std.Json) pub struct Camera { name: str, model: str = "", vendor: str = "", product: str = "", icon: str, look: str = "" }
 @derive(std.Json) pub struct CameraList { cameras: Vec<Camera> = [] }
 
 /// The icon for a camera by what it calls itself. The longest name that fits wins, so a GR IV HDF is not taken for a GR IV.

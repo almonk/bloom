@@ -24,7 +24,7 @@ The window code is Blood; `native/` holds the Objective-C for macOS services and
 ## Adding a camera
 
 Add it to `resources/cameras.json`: its name, part of what it calls itself over USB, its maker's USB number and what it looks like. Bloom
-recognises any camera by a maker in that list. Then give it an icon:
+recognises any camera by a maker in that list unless the entry also has a USB `product` ID, which limits it to that model. Then give it an icon:
 
     tools/camera_icon.py                # prints a brief for an agent, from docs/camera-icon/TEMPLATE.md, for cameras without an icon
     tools/camera_icon.py --codex        # or has Codex draw them

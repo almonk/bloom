@@ -302,11 +302,12 @@ static BOOL looks_right(NSURL *file, NSString *name) {
     if ([x isEqual:@"jpg"] || [x isEqual:@"jpeg"]) return b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
     if ([x isEqual:@"dng"]) return !memcmp(b, "II*\0", 4) || !memcmp(b, "MM\0*", 4) || !memcmp(b, "II+\0", 4) || !memcmp(b, "MM\0+", 4);
     if ([x isEqual:@"raf"]) return d.length >= 16 && !memcmp(b, "FUJIFILMCCD-RAW ", 16);
+    if ([x isEqual:@"cr2"]) return !memcmp(b, "II*\0", 4) && !memcmp(b + 8, "CR\x02\0", 4);
     if ([x isEqual:@"mov"] || [x isEqual:@"mp4"]) return !memcmp(b + 4, "ftyp", 4) || !memcmp(b + 4, "moov", 4) || !memcmp(b + 4, "mdat", 4) || !memcmp(b + 4, "wide", 4) || !memcmp(b + 4, "free", 4) || !memcmp(b + 4, "skip", 4);
     return YES;
 }
 
-static BOOL known_maker(unsigned vendor);
+static BOOL known_camera(unsigned vendor, unsigned product, NSString **name);
 @interface GRUsb : NSObject <ICDeviceBrowserDelegate, ICCameraDeviceDelegate, ICCameraDeviceDownloadDelegate>
 @end
 @implementation GRUsb {
@@ -325,11 +326,12 @@ static BOOL known_maker(unsigned vendor);
     [browser start];
 }
 - (void)deviceBrowser:(ICDeviceBrowser *)b didAddDevice:(ICDevice *)d moreComing:(BOOL)more {
-    if (cam || !known_maker(d.usbVendorID) || ![d isKindOfClass:ICCameraDevice.class]) return;
+    NSString *name = nil;
+    if (cam || ![d isKindOfClass:ICCameraDevice.class] || !known_camera(d.usbVendorID, d.usbProductID, &name)) return;
     NSLog(@"gr: usb camera %@", d.name);
     cam = (ICCameraDevice *)d;
     cam.delegate = self;
-    NSString *name = d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR");
+    name = name ?: d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR");
     if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306 && ![name containsString:@"X-T50"]) name = @"FUJIFILM X-T50";
     [ble set:@"model" to:name];
     state = USB_OPENING;
@@ -367,9 +369,8 @@ static uint16_t u16(NSData *d, NSUInteger at) { uint16_t v = 0; if (at + 2 <= d.
 - (void)deviceDidBecomeReadyWithCompleteContentCatalog:(ICCameraDevice *)d {
     if (d != cam) return;
     internal = [NSCountedSet new];
-    // The X-T50 only has an SD card. Its ImageCaptureCore catalog is enough;
-    // the Ricoh storage probe below is only needed to distinguish internal memory.
-    if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306) { [self index]; return; }
+    // These cameras only have removable cards; the Ricoh probe below distinguishes internal memory.
+    if (d.usbVendorID == 0x04a9 || (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306)) { [self index]; return; }
     __block BOOL told = NO; // the camera must name its storages, or files could end up mislabelled
     [self ptp:0x1004 params:@[] then:^(NSData *ids) { // GetStorageIDs
         dispatch_group_t g = dispatch_group_create();
@@ -485,16 +486,22 @@ static uint16_t u16(NSData *d, NSUInteger at) { uint16_t v = 0; if (at + 2 <= d.
 static GRUsb *usb;
 static BOOL use_usb;
 
-// Whether a maker is one of those in resources/cameras.json, where each camera has its name and icon.
-static BOOL known_maker(unsigned vendor) {
-    static NSMutableSet *all;
-    if (!all) {
-        all = [NSMutableSet new];
+// A product ID narrows recognition to that model and supplies its name in Import.
+static BOOL known_camera(unsigned vendor, unsigned product, NSString **name) {
+    static NSArray *all;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
         NSData *d = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"cameras" withExtension:@"json"]];
         NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        for (NSDictionary *c in j[@"cameras"]) if ([c[@"vendor"] length]) [all addObject:@(strtoul([c[@"vendor"] UTF8String], NULL, 16))];
+        all = j[@"cameras"];
+    });
+    for (NSDictionary *c in all) {
+        NSString *v = c[@"vendor"], *p = c[@"product"];
+        if (!v.length || strtoul(v.UTF8String, NULL, 16) != vendor) continue;
+        if (!p.length) return YES;
+        if (strtoul(p.UTF8String, NULL, 16) == product) { *name = c[@"name"]; return YES; }
     }
-    return [all containsObject:@(vendor)];
+    return NO;
 }
 
 // ---------------------------------------------------------------- C API

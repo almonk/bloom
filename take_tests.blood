@@ -11,6 +11,15 @@ test "each camera gets its own icon, and an unknown one the plain one" {
     }
 }
 
+test "Canon EOS 5D Mark III is named in the camera catalog" {
+    provide { std.sys.Host } {
+        let list = std.json.decode<CameraList>(std.sys.Fs.read_text("resources/cameras.json")?)?
+        assert list.cameras.any { c => c.name == "Canon EOS 5D Mark III" && c.vendor == "04a9" && c.product == "323a" }
+        assert camera_icon(list.cameras, "Canon EOS 5D Mark III") == "cam-eos5d3"
+        assert camera_icon(list.cameras, "Canon EOS 5D Mark IV") == "cam-other"
+    }
+}
+
 test "a folder's answer is read into columns and photos, a RAW with its JPEG" {
     let got = parse_answer(lines_of([["0", "/a", "ok"], ["D", "/a/deep", "deep", "folder"], ["-", "", "", ""],
         ["F", "/a/One.JPG", "One.JPG", "100", "1767225600", "0", "0"], ["F", "/a/Two.DNG", "Two.DNG", "300", "1767225601", "0", "0"], ["F", "/a/Two.JPG", "Two.JPG", "50", "1767225601", "0", "0"],
@@ -24,6 +33,13 @@ test "a folder's answer is read into columns and photos, a RAW with its JPEG" {
     let photos = parse_answer(lines_of([["2", "all", "ok"], ["F", "ABC/L0/001", "", "0", "1767225600", "6000", "4000"]]))
     assert photos.kind == FROM_PHOTOS && photos.shots.len() == 1 && photos.shots[0].id == "ABC/L0/001" && photos.shots[0].w == 6000
     assert parse_answer("").shots.is_empty()
+}
+
+test "a memory card's Canon RAW and JPEG are one photo" {
+    let got = parse_answer(lines_of([["1", "/card", "ok"], ["F", "/card/DCIM/100EOS5D/IMG_0001.CR2", "IMG_0001.CR2", "28000000", "0", "0", "0"],
+        ["F", "/card/DCIM/100EOS5D/IMG_0001.JPG", "IMG_0001.JPG", "6000000", "0", "0", "0"]]))
+    assert got.kind == FROM_CARD && got.shots.len() == 1
+    assert got.shots[0].files(.Both) == ["IMG_0001.JPG", "IMG_0001.CR2"] && got.shots[0].raw_size == 28000000
 }
 
 test "the camera's own date is put in words" {

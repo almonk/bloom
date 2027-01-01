@@ -454,7 +454,7 @@ pub fn Lab.save(mut l: Lab) needs { std.sys.Fs } {
 
 fn photo_kind(name: str) -> u64 {
     let low = std.text.lower(ending(name))
-    if low == ".dng" || low == ".raf" { 2 } else if low == ".jpg" || low == ".jpeg" || low == ".heic" || low == ".png" || low == ".tif" || low == ".tiff" { 1 } else { 0 }
+    if low == ".dng" || low == ".raf" || low == ".cr2" { 2 } else if low == ".jpg" || low == ".jpeg" || low == ".heic" || low == ".png" || low == ".tif" || low == ".tiff" { 1 } else { 0 }
 }
 
 fn collect(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {

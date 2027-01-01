@@ -33,7 +33,7 @@ __attribute__((constructor)) static void ready(void) {
 }
 
 // ---------------------------------------------------------------- Folders
-static NSSet *opens(void) { static NSSet *s; if (!s) s = [NSSet setWithArray:@[ @"jpg", @"jpeg", @"dng", @"raf", @"heic", @"png", @"tif", @"tiff" ]]; return s; }
+static NSSet *opens(void) { static NSSet *s; if (!s) s = [NSSet setWithArray:@[ @"jpg", @"jpeg", @"dng", @"raf", @"cr2", @"heic", @"png", @"tif", @"tiff" ]]; return s; }
 
 // The first column: disks, a line, then the usual places.
 static NSArray *places(void) {
