@@ -16,6 +16,20 @@ test "the library develops RAF instead of its paired JPEG" {
     }
 }
 
+test "the library develops ORF instead of its paired JPEG" {
+    provide { std.sys.Host, Dark } {
+        let t = std.r#test.TempDir.with_prefix("bloom-orf")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        for name in ["P1010001.ORF", "P1010001.JPG", "P1010002.orf"] { std.sys.write_text("$dir/$name", "photo")? }
+        let l = Lab.new(dir, "$dir/state", "$dir/out")
+        l.scan()
+        assert l.files.len() == 2 && l.photos.len() == 2
+        assert l.files.contains("$dir/P1010001.ORF") && l.files.contains("$dir/P1010002.orf")
+        for p in l.photos { assert p.raw }
+    }
+}
+
 test "dropped photos are copied in once, keep their pairs, and never replace another" {
     provide { std.sys.Host, Dark } {
         let t = std.r#test.TempDir.with_prefix("gr-bring")?
