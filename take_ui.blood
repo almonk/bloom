@@ -279,7 +279,7 @@ fn App.instead(a: App) -> Option<(str, str, str)> {
             .JoiningWifi => ("", "Joining the camera's Wi-Fi", "This takes a few seconds.")
             .Leaving => ("", "Reconnecting your usual Wi-Fi", "This takes a few seconds.")
             .Failed => ("exclamationmark.triangle", "Couldn't connect", a.error.clone())
-            .Idle => ("camera", "Plug in your camera", "Use a USB-C cable and turn the camera on.")
+            .Idle => ("camera", "Plug in your camera", "Use a USB cable and turn the camera on.")
             _ => ("", "Reading photos", "This takes a few seconds.")
         })
     }

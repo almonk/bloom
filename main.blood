@@ -1,4 +1,4 @@
-/// Bloom: copies photos from a Ricoh GR over USB-C. Bluetooth pairing and Wi-Fi are written but switched off, see WIRELESS.
+/// Bloom: copies photos from a camera over USB. Bluetooth pairing and Wi-Fi are written but switched off, see WIRELESS.
 namespace bloom
 
 extern service Cam {

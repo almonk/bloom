@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt="Bloom's icon"></p>
 <h1 align="center">Bloom</h1>
-<p align="center">Bring photos over from a Ricoh GR or Fujifilm X-T50, develop them on simulated film, and keep them in order.<br>A Mac app in the spirit of Aperture, written in <a href="https://blood-lang.org">Blood</a>.</p>
+<p align="center">Bring photos over from a Ricoh GR, Fujifilm X-T50 or Canon EOS 5D Mark III, develop them on simulated film, and keep them in order.<br>A Mac app in the spirit of Aperture, written in <a href="https://blood-lang.org">Blood</a>.</p>
 
 <img src="docs/images/film.jpg" alt="A mountain lake developed on Portra 400, with the film picker beside it">
 
@@ -62,24 +62,25 @@ Needs macOS 15 or later, and [Blood](https://blood-lang.org) to build it.
 
     ./build.sh --install     # builds "Bloom.app" and copies it to /Applications
 
-Plug the camera in over USB-C and Import opens by itself. Import also takes photos from the Photos app, memory
+Plug the camera in over USB and Import opens by itself. Import also takes photos from the Photos app, memory
 cards and folders, or drag them in from the Finder. Press `?` for every
 keyboard shortcut.
 
 ## Cameras
 
-Bloom supports Ricoh GR and Fujifilm X-T50 cameras.
+Bloom supports Ricoh GR, Fujifilm X-T50 and Canon EOS 5D Mark III cameras.
 
-| | Over USB-C |
+| | Over USB |
 |---|---|
 | GR IV HDF | Tested |
 | Other GR IV, GR III and GR IIIx | Should work, not tested yet |
 | Fujifilm X-T50 | USB JPEG and RAF import and display tested |
+| Canon EOS 5D Mark III | USB JPEG and CR2 import; not tested on hardware yet |
 
 On the X-T50, select **USB CARD READER** connection mode and **UNCOMPRESSED** RAW recording.
-Bloom develops RAF files using Apple’s RAW decoder and preserves the originals.
+Bloom develops RAF and CR2 files using Apple’s RAW decoder and preserves the originals.
 
-JPEG, HEIC, PNG, TIFF, DNG and RAF files can be dragged in and developed too.
+JPEG, HEIC, PNG, TIFF, DNG, RAF and CR2 files can be dragged in and developed too.
 
 ## More
 

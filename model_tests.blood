@@ -8,6 +8,14 @@ test "Fujifilm RAF files pair with JPEG and remain available for RAW import" {
     assert s[1].preview_file() == "DSCF0002.raf" && s[1].kind_label() == "RAW"
 }
 
+test "Canon CR2 files pair with JPEG and remain available for RAW import" {
+    let s = parse_listing(r#"{"dirs":[{"name":"100EOS5D","files":["IMG_0001.CR2","IMG_0001.JPG","IMG_0002.cr2"],"sizes":[28000000,6000000,27000000]}]}"#, "sd1")?
+    assert s.len() == 2 && s[0].kind_label() == "RAW+JPG"
+    assert s[0].files(.Raw) == ["IMG_0001.CR2"] && s[0].files(.Jpeg) == ["IMG_0001.JPG"]
+    assert s[0].size_of("IMG_0001.CR2") == 28000000
+    assert s[1].preview_file() == "IMG_0002.cr2" && s[1].kind_label() == "RAW"
+}
+
 test "listing pairs raw and jpeg, and skips junk" {
     let j = r#"{"errCode":200,"dirs":[{"name":"100RICOH","files":["R0000001.DNG","R0000001.JPG","R0000002.JPG","R0000003.MOV","notes.txt","../x.JPG"]},{"name":"../etc","files":["R1.JPG"]}]}"#
     let s = parse_listing(j, "sd1")?
