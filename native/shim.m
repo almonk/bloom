@@ -307,6 +307,9 @@ static BOOL looks_right(NSURL *file, NSString *name) {
 }
 
 static BOOL known_maker(unsigned vendor);
+enum { FUJIFILM = 0x04cb };
+// The Fujifilm models Bloom knows by USB number, for when the camera gives itself a name that doesn't say which it is.
+static NSString *fuji_model(unsigned product) { return product == 0x02fc ? @"X-T5" : product == 0x0306 ? @"X-T50" : nil; }
 @interface GRUsb : NSObject <ICDeviceBrowserDelegate, ICCameraDeviceDelegate, ICCameraDeviceDownloadDelegate>
 @end
 @implementation GRUsb {
@@ -329,8 +332,9 @@ static BOOL known_maker(unsigned vendor);
     NSLog(@"gr: usb camera %@", d.name);
     cam = (ICCameraDevice *)d;
     cam.delegate = self;
-    NSString *name = d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR");
-    if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306 && ![name containsString:@"X-T50"]) name = @"FUJIFILM X-T50";
+    NSString *name = d.name ?: (d.usbVendorID == FUJIFILM ? @"FUJIFILM" : @"RICOH GR");
+    NSString *fuji = d.usbVendorID == FUJIFILM ? fuji_model(d.usbProductID) : nil;
+    if (fuji && ![name hasSuffix:fuji]) name = [@"FUJIFILM " stringByAppendingString:fuji];
     [ble set:@"model" to:name];
     state = USB_OPENING;
     [cam requestOpenSession];
@@ -367,9 +371,9 @@ static uint16_t u16(NSData *d, NSUInteger at) { uint16_t v = 0; if (at + 2 <= d.
 - (void)deviceDidBecomeReadyWithCompleteContentCatalog:(ICCameraDevice *)d {
     if (d != cam) return;
     internal = [NSCountedSet new];
-    // The X-T50 only has an SD card. Its ImageCaptureCore catalog is enough;
+    // These Fujifilms only have SD cards. Their ImageCaptureCore catalog is enough;
     // the Ricoh storage probe below is only needed to distinguish internal memory.
-    if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306) { [self index]; return; }
+    if (d.usbVendorID == FUJIFILM && fuji_model(d.usbProductID)) { [self index]; return; }
     __block BOOL told = NO; // the camera must name its storages, or files could end up mislabelled
     [self ptp:0x1004 params:@[] then:^(NSData *ids) { // GetStorageIDs
         dispatch_group_t g = dispatch_group_create();

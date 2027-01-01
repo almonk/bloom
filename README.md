@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt="Bloom's icon"></p>
 <h1 align="center">Bloom</h1>
-<p align="center">Bring photos over from a Ricoh GR or Fujifilm X-T50, develop them on simulated film, and keep them in order.<br>A Mac app in the spirit of Aperture, written in <a href="https://blood-lang.org">Blood</a>.</p>
+<p align="center">Bring photos over from a Ricoh GR, Fujifilm X-T5 or X-T50, develop them on simulated film, and keep them in order.<br>A Mac app in the spirit of Aperture, written in <a href="https://blood-lang.org">Blood</a>.</p>
 
 <img src="docs/images/film.jpg" alt="A mountain lake developed on Portra 400, with the film picker beside it">
 
@@ -68,15 +68,17 @@ keyboard shortcut.
 
 ## Cameras
 
-Bloom supports Ricoh GR and Fujifilm X-T50 cameras.
+Bloom supports Ricoh GR, Fujifilm X-T5 and Fujifilm X-T50 cameras.
 
 | | Over USB-C |
 |---|---|
 | GR IV HDF | Tested |
 | Other GR IV, GR III and GR IIIx | Should work, not tested yet |
+| Fujifilm X-T5 | USB JPEG and RAF import and display tested |
 | Fujifilm X-T50 | USB JPEG and RAF import and display tested |
 
-On the X-T50, select **USB CARD READER** connection mode and **UNCOMPRESSED** RAW recording.
+On either Fujifilm, select **USB CARD READER** connection mode. On the X-T50, also select **UNCOMPRESSED** RAW recording; the X-T5 can
+use **LOSSLESS COMPRESSED** too.
 Bloom develops RAF files using Apple’s RAW decoder and preserves the originals.
 
 JPEG, HEIC, PNG, TIFF, DNG and RAF files can be dragged in and developed too.
