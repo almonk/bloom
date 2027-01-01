@@ -5,12 +5,13 @@ namespace bloom
 const TOOL_W: f32 = 33.0
 const CELL_W: f32 = 33.0
 /// The coloured icons, in resources/icons, drawn larger than in the library's list.
-const TOOL_ICONS: [str; 19] = ["import", "rotateleft", "rotateright", "inspector", "project", "album", "table", "favourites", "removed", "keywords", "stack", "putback", "trash", "browser", "split", "viewer", "captions", "smart", "places"]
+const TOOL_ICONS: [str; 22] = ["import", "rotateleft", "rotateright", "inspector", "project", "album", "table", "favourites", "removed", "keywords", "stack", "putback", "trash", "browser", "split", "viewer", "captions", "smart", "places", "mac", "card", "app-photos"]
 const TOOL_ICON: f32 = 22.0
 const TOOL_EDGE: f32 = 3.0 // room round each for the shadow that lifts it off the bar
 
 fn Lab.tool_icon(l: Lab, name: str) -> Option<ui.ImageId> {
-    for i in 0..l.tool_icons.len() { if TOOL_ICONS[i] == name && !l.tool_icons[i].is_none() { return .Some(l.tool_icons[i]) } }
+    // The cameras' follow the rest, in the order of resources/cameras.json.
+    for i in 0..l.tool_icons.len() { if (if i < TOOL_ICONS.len() { TOOL_ICONS[i] == name } else { l.cameras[i - TOOL_ICONS.len()].icon == name }) && !l.tool_icons[i].is_none() { return .Some(l.tool_icons[i]) } }
     .None
 }
 
@@ -111,7 +112,7 @@ fn strip(mut v: ui.View<Msg>, name: str, keys: Vec<Key>) {
 
 /// What the strip offers: tools for the photo, or for arranging a light table.
 fn Lab.strip_keys(l: Lab) -> Vec<Key> {
-    if l.at_table() {
+    if l.at_table() && !l.veiled {
         let g = l.table_group() ?? 0
         let laid = l.laid()
         return [
@@ -125,64 +126,65 @@ fn Lab.strip_keys(l: Lab) -> Vec<Key> {
             Key { symbol: "arrow.up.left.and.down.right.magnifyingglass", label: "Show all", key: "F", off: laid == 0, m: table_msg(.Fit) }
         ]
     }
-    let none = l.photos.is_empty() || l.filter == PROJECTS
+    let none = l.photos.is_empty() || l.filter == PROJECTS || l.veiled
     let single = none || l.grid
     let out: Vec<Key> = []
     if l.marked() > 1 && !single { out.push(Key { symbol: "square.grid.2x2", label: "Selected together", key: "S", on: l.together && !l.comparing(), m: lib_msg(.Together) }) }
-    out.push(Key { symbol: "rectangle.split.2x1", label: "Compare", key: "O", on: l.comparing(), off: none || l.photos.len() < 2, m: lib_msg(.Compare) })
+    out.push(Key { symbol: "rectangle.split.2x1", label: "Compare", key: "O", on: l.comparing() && !none, off: none || l.photos.len() < 2, m: lib_msg(.Compare) })
     out.push(Key { symbol: "crop", label: "Crop", key: "C", off: none, m: lab_msg(LabMsg.Crop) })
     out.push(Key { symbol: "circle.lefthalf.filled", label: "Original", key: "B", on: l.before && !single, off: single, m: lab_msg(LabMsg.Before) })
-    out.push(Key { symbol: "magnifyingglass.circle", label: "Loupe", key: "`", on: l.loupe.open, off: none, m: loupe_msg(.Toggle) })
+    out.push(Key { symbol: "magnifyingglass.circle", label: "Loupe", key: "`", on: l.loupe.open && !none, off: none, m: loupe_msg(.Toggle) })
     out.push(Key { symbol: "plus.magnifyingglass", label: "Zoom", key: "Z", on: l.zoom && !single, off: none, m: lab_msg(LabMsg.Zoom) })
     out
 }
 
 fn lab_bar(l: Lab, mut v: ui.View<Msg>, export: Option<Msg>) {
     let bar = v.style(ui.Style { gradient: ramp(metal(v, 0x545454), metal(v, 0x383838)) })
-    let none = l.photos.is_empty() || l.filter == PROJECTS
+    let away = l.veiled // Import has the window, and nothing here has a photo to work on
+    let none = l.photos.is_empty() || l.filter == PROJECTS || away
     let roomy = v.vp().w >= 1100.0
     let n = l.marked()
     let some = !none && n > 1 // several chosen photos go into whatever is made
-    let view = if l.filter == PROJECTS { 99u64 } else if l.on_map() { 98 } else if l.full { 2 } else { l.view() }
+    let view = if away || l.filter == PROJECTS { 99u64 } else if l.on_map() { 98 } else if l.full { 2 } else { l.view() }
     v.row("toolbar", ui.Box { h: .Fixed(TOOLBAR_H - 1.0), align: .Center, style: bar }) { mut v =>
         v.row("left", ui.Box { w: .Fill, align: .Center, pad: ui.Insets { left: l.lights() } }) { mut v =>
-            icon_tool(l, mut v, "import", false, "Import", "⌘I", false, false, Msg.Dialog { open: true })
+            icon_tool(l, mut v, "import", false, "Import", "⌘I", away, false, Msg.Dialog { open: !away })
             dots(mut v, "d1")
-            icon_tool(l, mut v, "project", true, "New project", "⌘N", false, false, lib_msg(.New { kind: PROJECT, fill: some }))
-            icon_tool(l, mut v, "album", true, "New album", "⌘L", false, false, lib_msg(.New { kind: ALBUM, fill: some }))
-            icon_tool(l, mut v, "table", true, "New light table", "", false, false, lib_msg(.New { kind: TABLE, fill: some }))
+            icon_tool(l, mut v, "project", true, "New project", "⌘N", false, away, lib_msg(.New { kind: PROJECT, fill: some }))
+            icon_tool(l, mut v, "album", true, "New album", "⌘L", false, away, lib_msg(.New { kind: ALBUM, fill: some }))
+            icon_tool(l, mut v, "table", true, "New light table", "", false, away, lib_msg(.New { kind: TABLE, fill: some }))
             dots(mut v, "d2")
-            if l.filter == REMOVED {
+            if l.filter == REMOVED && !away {
                 icon_tool(l, mut v, "putback", false, "Put back", "⌫", false, none, lab_msg(LabMsg.Remove))
                 icon_tool(l, mut v, "trash", false, "Move to Trash", "", l.trashing, none, lab_msg(LabMsg.Trash))
             } else {
                 let fav = if none { false } else { l.photos[l.focus].fav }
                 icon_tool(l, mut v, "favourites", false, "Favourite", ".", fav, none, lab_msg(LabMsg.Favourite))
-                icon_tool(l, mut v, "keywords", false, "Keywords", "K", l.hud == HUD_WORDS, none, lib_msg(.Hud { ix: HUD_WORDS }))
+                icon_tool(l, mut v, "keywords", false, "Keywords", "K", l.hud == HUD_WORDS && !away, none, lib_msg(.Hud { ix: HUD_WORDS }))
                 if n > 1 && !none { icon_tool(l, mut v, "stack", false, "Stack", "⌘K", false, false, lib_msg(.Stack)) } else { icon_tool(l, mut v, "stack", false, "Auto-stack", "", l.hud == HUD_AUTO, none, lib_msg(.Hud { ix: HUD_AUTO })) }
-                if !l.at_table() { icon_tool(l, mut v, "removed", false, "Remove", "⌫", false, none, lab_msg(LabMsg.Remove)) }
+                if !l.at_table() || away { icon_tool(l, mut v, "removed", false, "Remove", "⌫", false, none, lab_msg(LabMsg.Remove)) }
             }
             dots(mut v, "d6")
             icon_tool(l, mut v, "rotateleft", false, "Rotate left", "[", false, none, lab_msg(LabMsg.Turn { right: false }))
             icon_tool(l, mut v, "rotateright", false, "Rotate right", "]", false, none, lab_msg(LabMsg.Turn { right: true }))
             if roomy {
                 dots(mut v, "d3")
-                plain_tool(mut v, "arrow.uturn.backward", "Undo", "⌘Z", l.undo.is_empty(), lab_msg(LabMsg.Undo))
-                plain_tool(mut v, "arrow.uturn.forward", "Redo", "⇧⌘Z", l.redo.is_empty(), lab_msg(LabMsg.Redo))
+                plain_tool(mut v, "arrow.uturn.backward", "Undo", "⌘Z", away || l.undo.is_empty(), lab_msg(LabMsg.Undo))
+                plain_tool(mut v, "arrow.uturn.forward", "Redo", "⇧⌘Z", away || l.redo.is_empty(), lab_msg(LabMsg.Redo))
             }
         }
         v.row("right", ui.Box { w: .Hug, align: .Center, justify: .End, pad: ui.Insets { right: 14.0 } }) { mut v =>
             strip(mut v, "tools", l.strip_keys())
             dots(mut v, "d4")
-            icon_tool(l, mut v, "browser", false, "Browser", "G", view == 0, false, lib_msg(.View { ix: 0 }))
-            icon_tool(l, mut v, "split", false, "Split View", "V", view == 1, false, lib_msg(.View { ix: 1 }))
-            icon_tool(l, mut v, "viewer", false, "Viewer", "V", view == 2, false, lib_msg(.View { ix: 2 }))
-            icon_tool(l, mut v, "places", false, "Places", "P", view == 98, l.files.is_empty(), world_msg(.Toggle))
+            icon_tool(l, mut v, "browser", false, "Browser", "G", view == 0, away, lib_msg(.View { ix: 0 }))
+            icon_tool(l, mut v, "split", false, "Split View", "V", view == 1, away, lib_msg(.View { ix: 1 }))
+            icon_tool(l, mut v, "viewer", false, "Viewer", "V", view == 2, away, lib_msg(.View { ix: 2 }))
+            icon_tool(l, mut v, "places", false, "Places", "P", view == 98, away || l.files.is_empty(), world_msg(.Toggle))
             dots(mut v, "d5")
-            icon_tool(l, mut v, "captions", false, "Labels", "D", l.captions, false, lib_msg(.Captions))
-            icon_tool(l, mut v, "inspector", false, "Inspector", "I", l.panels && !l.full, false, lib_msg(.Panels))
+            icon_tool(l, mut v, "captions", false, "Labels", "D", l.captions && !away, away, lib_msg(.Captions))
+            icon_tool(l, mut v, "inspector", false, "Inspector", "I", l.panels && !l.full && !away, away, lib_msg(.Panels))
             v.spacer("g", .Fixed(9.0), .Fixed(1.0))
-            if export is .Some(m) { main_button(mut v, "Export", l.at_table() && (l.laid() == 0 || !l.batch.is_empty()), m) }
+            if away { main_button(mut v, "Export", true, Msg.Settle) } else if export is .Some(m) { main_button(mut v, "Export", l.at_table() && (l.laid() == 0 || !l.batch.is_empty()), m) }
         }
     }
     hairline_h(mut v, "toolbar line")

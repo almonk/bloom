@@ -64,13 +64,16 @@ test "rotating turns every selected photo, and undo turns them back" {
     }
 }
 
-test "Import opens over the Lab, fits, and closes without anything beneath hearing it" {
+test "Import takes the place of the photos, fits, and closes without anything beneath hearing it" {
     provide { std.sys.Host } {
         for size in [(1040.0f32, 680.0f32), (1360.0, 880.0), (2560.0, 1410.0)] {
-            for phase in [Phase.Idle, Phase.Failed, Phase.Pairing, Phase.Ready] {
+            for phase in [Phase.Idle, Phase.Failed, Phase.Pairing, Phase.Ready] { for view in 0..3u64 {
                 let d = whole()?
                 d.app.importing = true
+                d.app.lab.veiled = true
                 d.app.phase = phase
+                d.app.take.from = FROM_CAMERA
+                d.app.take.view = view
                 d.app.model = "RICOH GR IV HDF"
                 d.app.error = "The camera didn't turn on its Wi-Fi. Close any menu on it and try again."
                 if phase == .Ready {
@@ -79,29 +82,32 @@ test "Import opens over the Lab, fits, and closes without anything beneath heari
                 let sh = ui.FakeShell {}
                 let w = ui.Scene.open<Msg>(8192, size.0, size.1)
                 w.step_with(d, mut sh, ui.OutlineText {}, look)
-                let panel = ui.key("window").child("import").child("mid").child("panel")
-                let p = spot(w, panel)
-                assert p.x >= 20.0 && p.y >= 20.0 && right_edge(p) <= size.0 - 20.0 && bottom(p) <= size.1 - 20.0
-                let act = panel.child("act")
-                if phase == .Idle || phase == .Failed {
-                    // Nothing offers Wi-Fi while it is switched off.
-                    let hello = panel.child("welcome")
-                    assert w.rect_of(hello.child("head")).is_some() && w.rect_of(hello.child("wifi")).is_none()
-                }
-                assert right_edge(spot(w, act.child("Close"))) <= right_edge(p) && spot(w, act.child("Close")).y > p.y
+                let lab = ui.key("window").child("root").child("lab")
+                let body = lab.child("main").child("body")
+                let aim = spot(w, body.child("aim"))
+                let foot = spot(w, body.child("browser").child("foot"))
+                assert near_enough(right_edge(aim), size.0) && near_enough(bottom(aim), size.1) && near_enough(bottom(foot), size.1)
+                assert w.rect_of(lab.child("films").child("pane")).is_some() && w.rect_of(lab.child("films").child("homes")).is_some()
+                let go = body.child("aim").child("act").child("go")
+                assert right_edge(spot(w, go.child("go"))) <= size.0 - 10.0 && bottom(spot(w, go.child("go"))) <= size.1
+                let title = spot(w, lab.child("main").child("top").child("title"))
+                let top = spot(w, lab.child("main").child("top"))
+                assert near_enough(title.x + title.w / 2.0, top.x + top.w / 2.0)
+                let instead = body.child("browser").child("view").child("instead")
+                assert w.rect_of(instead.child("head")).is_some() == (phase != .Ready)
+                if phase == .Idle || phase == .Failed { assert w.rect_of(instead.child("Connect without a cable")).is_none() } // Wi-Fi is switched off
                 if phase == .Ready {
-                    assert right_edge(spot(w, act.child("go"))) <= right_edge(p) - 10.0 && right_edge(spot(w, act.child("format"))) < spot(w, act.child("Close")).x
                     w.input_with(mut d, .Key { key: .Enter }, look, note)
                     assert d.asked.len() == 1 && d.asked[0] is .Import
                     d.asked.clear()
                 }
-                w.input_with(mut d, .Key { key: .Char { ch: 'g' } }, look, note)
-                w.input_with(mut d, .Down { x: 30.0, y: size.1 - 8.0 }, look, note)
-                w.input_with(mut d, .Up { x: 30.0, y: size.1 - 8.0 }, look, note)
+                w.input_with(mut d, .Key { key: .Char { ch: 'f' } }, look, note) // would be a favourite
+                w.input_with(mut d, .Key { key: .Backspace }, look, note)
                 assert d.asked.is_empty()
                 w.input_with(mut d, .Key { key: .Escape }, look, note)
-                assert d.asked.len() == 1 && d.asked[0] is .Dialog { open: false }
-            }
+                assert d.asked.len() == 1
+                if view == 2 && phase == .Ready { assert d.asked[0] is .Take { m: .View { ix: 0 } } } else { assert d.asked[0] is .Dialog { open: false } }
+            } }
         }
     }
 }

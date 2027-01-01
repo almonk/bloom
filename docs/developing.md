@@ -16,9 +16,19 @@ Needs macOS 15 or later, Xcode's command line tools and [Blood](https://blood-la
                              # GR_LABTEST=window, on the same roll, turns photos, pulls the edges, opens Import and fills the screen
                              # GR_LABTEST=tone opens Settings and looks at every screen from dark to light
                              # GR_LABTEST=fold opens and shuts a section of the Adjust panel, timing each step
+                             # GR_LABTEST=import imports from a folder, a card and Photos, set up by tools/vm_run.sh, for a test Mac
                              # GR_LABTEST=files drops files in, with /tmp/gr-files made by tools/drop_files.sh
 
 The window code is Blood; `native/` holds the Objective-C for macOS services and the Metal for pixels.
+
+## Adding a camera
+
+Add it to `resources/cameras.json`: its name, part of what it calls itself over USB, its maker's USB number and what it looks like. Bloom
+recognises any camera by a maker in that list. Then give it an icon:
+
+    tools/camera_icon.py                # prints a brief for an agent, from docs/camera-icon/TEMPLATE.md, for cameras without an icon
+    tools/camera_icon.py --codex        # or has Codex draw them
+    tools/camera_icon.py --take         # checks the results and puts them in resources/icons
 
 ## Pictures for this page
 

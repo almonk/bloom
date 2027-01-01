@@ -1,0 +1,562 @@
+/// Import, after Aperture's: a list of sources over the library, and a browser of what is on the chosen one in place of the photos.
+/// A source is this Mac's folders, the Photos app, a memory card or a camera. Whichever it is, its photos become `App.shots`.
+namespace bloom
+
+extern service Well {
+    fn look(kind: i32, id: [u8]) = "gr_src_look"
+    fn size() -> u64 = "gr_src_size"
+    fn take(mut out: [u8]) -> u64 = "gr_src_take"
+    fn cards(mut out: [u8]) -> u64 = "gr_src_cards"
+    fn allowed() -> i32 = "gr_src_allowed"
+    fn ask() = "gr_src_ask"
+    fn thumb(kind: i32, id: [u8], to: [u8], px: u32) -> u32 = "gr_src_thumb"
+    fn forget() = "gr_src_forget"
+    fn name(slot: u32, mut out: [u8]) -> u64 = "gr_src_name"
+    fn fetch(ids: [u8], format: i32) = "gr_src_fetch"
+    fn fetched() -> u64 = "gr_src_fetched"
+    fn halt() = "gr_src_halt"
+    fn fetch_size() -> u64 = "gr_src_fetch_size"
+    fn fetch_take(mut out: [u8]) -> u64 = "gr_src_fetch_take"
+    fn clean() = "gr_src_clean"
+    fn wipe(dir: [u8]) = "gr_src_wipe"
+}
+
+const RS: str = "\x1e"
+
+/// Where photos come from. The first three are also what gr_src_look calls them.
+pub const FROM_MAC: u64 = 0
+pub const FROM_CARD: u64 = 1
+pub const FROM_PHOTOS: u64 = 2
+pub const FROM_CAMERA: u64 = 3
+
+/// Where they go: a project made for them, unless it is the number of one that exists, or 0 for none.
+pub const TO_NEW: u64 = 999999998
+
+pub const TAKE_LEAST: f32 = 96.0
+pub const TAKE_MOST: f32 = 260.0
+pub const COLS_LEAST: f32 = 92.0
+pub const COLS_MOST: f32 = 420.0
+
+/// A line of a column: a folder, an album, or a dividing line when it has no id.
+@derive(Eq) pub struct Shelfline { id: str, name: str, icon: str }
+pub struct Column { of: str = "", lines: Vec<Shelfline> = [], on: str = "" }
+
+/// A memory card in the Mac.
+@derive(Eq) pub struct Card { path: str, name: str }
+
+/// A photo from the Photos app that has been imported, and what it became. Its files carry nothing to know it by.
+@derive(std.Json) pub struct Taken { id: str, path: str }
+
+/// One photo looked at by itself. `file` is the whole original while it comes off a camera.
+pub struct Big { of: str = "", path: str = "", file: str = "", req: u32 = 0, state: ThumbState = .Waiting, image: ui.ImageId, shape: f32 = 1.5 }
+
+pub struct Take {
+    from: u64 = FROM_MAC
+    card: str = "" // the chosen one's path
+    cards: Vec<Card> = []
+    cards_wait: u64 = 0
+    columns: Vec<Column> = []
+    slid: u64 = 0 // columns that have gone off to the left
+    here: str = "" // the folder or album on show
+    title: str = ""
+    waiting: bool = false
+    trouble: str = "" // why it can't be shown: denied or gone
+    allowed: i32 = 0
+    view: u64 = 0 // 0 small pictures, 1 a list, 2 one photo
+    at: u64 = 0
+    size: f32 = 150.0
+    tall: f32 = 176.0 // the columns under the pictures
+    tall_from: f32 = 0.0
+    to: u64 = TO_NEW
+    within: u64 = 0 // the folder a new project goes into
+    name: str = ""
+    named: bool = false // by hand, so a change of folder leaves it alone
+    split: bool = false
+    skip: bool = true // photos that are already here are left out
+    refer: bool = false // the files stay where they are
+    about: bool = true
+    words_on: bool = false
+    caption: str = ""
+    words: str = ""
+    info: str = ""
+    info_for: str = ""
+    taken: str = "" // when, by the camera's clock
+    serial: u64 = 0
+    made: u64 = 0 // the project made for the import under way
+    running: bool = false // copying from a folder, a card or Photos
+    fetching: bool = false // and Photos is still handing over
+    fetched: u64 = 0
+    total: u64 = 0
+    given: Vec<(str, u64)> = [] // each photo from Photos, and how many files it came as
+    big: Big = Big { image: ui.ImageId.none() }
+}
+
+pub enum TakeMsg {
+    From { kind: u64, card: str }, Folder { col: u64, line: u64 }, Slide { right: bool }
+    Look { at: u64 }, Check { at: u64, to: bool }, All { on: bool }, View { ix: u64 }, Step { by: i64 }, Open { at: u64 }, CheckHere
+    Size { w: f32 }, Tall { kind: ui.DragKind, by: f32 }
+    Aim, Into { id: u64 }, Split, Skip, Store, More, Page { by: i64 }, Ask
+}
+fn take_msg(move m: TakeMsg) -> Msg { Msg.Take { m } }
+
+// ------------------------------------------------------------------ Cameras
+
+/// A camera Bloom knows, from resources/cameras.json. Its icon is in resources/icons.
+@derive(std.Json) pub struct Camera { name: str, model: str = "", vendor: str = "", icon: str, look: str = "" }
+@derive(std.Json) pub struct CameraList { cameras: Vec<Camera> = [] }
+
+/// The icon for a camera by what it calls itself. The longest name that fits wins, so a GR IV HDF is not taken for a GR IV.
+pub fn camera_icon(all: Vec<Camera>, model: str) -> str {
+    let low = std.text.lower(model)
+    let best = "cam-other"
+    let long: u64 = 0
+    for c in all { if c.model.len() > long && low.contains(std.text.lower(c.model)) { best = c.icon.clone(); long = c.model.len() } }
+    best
+}
+
+fn read_cameras() -> Vec<Camera> needs { Dark, std.sys.Fs } {
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    let n = Dark.resource("cameras.json", mut buf)
+    let text = std.sys.Fs.read_text(std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "") ?? ""
+    let list = try std.json.decode<CameraList>(text)
+    match move list { .Ok(c) => c.cameras.clone(), .Err(_) => [] }
+}
+
+// ------------------------------------------------------------------ Reading a source
+
+/// What a source answered: what it was asked, how that went, the lines for a column and the photos.
+pub struct Answer { kind: u64 = 0, id: str = "", how: str = "", lines: Vec<Shelfline> = [], shots: Vec<Shot> = [] }
+
+fn num_of(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+pub fn parse_answer(text: str) -> Answer {
+    let out = Answer {}
+    let at: Map<str, u64> = Map.new()
+    let lines = text.split(RS)
+    for i in 0..lines.len() {
+        let f = lines[i].split(SEP)
+        if i == 0 { if f.len() == 3 { out.kind = num_of(f[0]); out.id = f[1].clone(); out.how = f[2].clone() }; continue }
+        if f.len() == 4 { out.lines.push(Shelfline { id: f[1].clone(), name: f[2].clone(), icon: f[3].clone() }); continue }
+        if f.len() != 7 { continue }
+        let (path, file, size) = (f[1].clone(), f[2].clone(), num_of(f[3]))
+        let s = Shot { storage: "", dir: std.path.parent(path) ?? "", base: if file.is_empty() { "" } else { stem(file) }, id: path.clone(), when: std.num.parse_i64(f[4]) ?? 0, w: num_of(f[5]), h: num_of(f[6]) }
+        if out.kind != FROM_PHOTOS {
+            // A RAW and its JPEG are one photo.
+            let key = path[0..path.len() - ending(path).len()].clone()
+            let ix = match at.lookup(key) { .Some(k) => k, .None => { at.insert(key.clone(), out.shots.len()); out.shots.push(s.clone()); out.shots.len() - 1 } }
+            if photo_kind(file) == 2 { out.shots[ix].raw = file.clone(); out.shots[ix].raw_size = size } else if out.shots[ix].jpg.is_empty() { out.shots[ix].jpg = file.clone(); out.shots[ix].jpg_size = size; out.shots[ix].id = path.clone() } else { out.shots.push(s); let n = out.shots.len() - 1; out.shots[n].jpg = file.clone(); out.shots[n].jpg_size = size }
+        } else { out.shots.push(s) }
+    }
+    out
+}
+
+/// ".JPG" of "a/b.JPG".
+fn ending(path: str) -> str { let parts = path.split("."); if parts.len() < 2 { "" } else { ".${parts[parts.len() - 1]}" } }
+
+/// Asks a source for a place in it. The answer comes a little later, through step_take.
+fn App.ask_for(mut a: App, id: str) needs { Well } {
+    a.close_page()
+    a.shots.clear()
+    a.page = 0
+    a.take.at = 0
+    a.take.here = id.clone()
+    a.take.trouble = ""
+    a.take.waiting = true
+    Well.look(a.take.from.to_i64().to_i32(), id)
+}
+
+/// Forgets the previews on show, and those on their way.
+fn App.close_page(mut a: App) needs { Well } {
+    for t in a.thumbs { if t.state == .Shown { a.stale.push(t.image) } }
+    a.thumbs.clear()
+    if !a.take.big.image.is_none() { a.stale.push(a.take.big.image) }
+    a.take.big = Big { image: ui.ImageId.none() }
+    a.take.info_for = ""
+    Well.forget()
+}
+
+/// Turns to another source.
+fn App.go_to(mut a: App, kind: u64, card: str) needs { Cam, Well, std.sys.Fs } {
+    if a.taking() { return }
+    a.take.from = kind
+    a.take.card = card.clone()
+    a.take.columns.clear()
+    a.take.slid = 0
+    a.take.refer = false
+    a.problem = ""
+    a.note = ""
+    a.close_page()
+    a.shots.clear()
+    a.page = 0
+    a.take.at = 0
+    a.take.here = ""
+    a.take.title = ""
+    a.take.trouble = ""
+    a.take.waiting = false
+    if kind == FROM_CAMERA { if a.phase == .Ready { a.show_camera() }; return }
+    if kind == FROM_PHOTOS {
+        a.take.allowed = Well.allowed()
+        if a.take.allowed != 1 { return }
+    }
+    a.ask_for(if kind == FROM_CARD { card } else { "" })
+}
+
+/// The camera's photos, newest first.
+fn App.show_camera(mut a: App) needs { Cam, Well, std.sys.Fs } {
+    a.shots = a.roll.clone()
+    a.take.title = ""
+    a.refresh_saved()
+    for i in 0..a.shots.len() { a.shots[i].selected = !a.shots[i].saved }
+    a.name_it(a.model)
+    a.open_page(0)
+}
+
+/// The name a new project is offered, unless one was typed.
+fn App.name_it(mut a: App, name: str) { if !a.take.named { a.take.name = if name.is_empty() { "Untitled project" } else { name.clone() } } }
+
+/// Which files in the library share a name, so that only those need their sizes compared.
+fn Lab.by_name(l: Lab) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = Map.new()
+    for f in l.files { out.push_entry(std.text.lower(stem(f)), f.clone()) }
+    out
+}
+
+/// A file counts as here when one by its name and size is in the library. Copying compares the contents as well.
+fn is_here(known: Map<str, Vec<str>>, file: str, size: u64) -> bool needs { std.sys.Fs } {
+    let same = known.lookup(std.text.lower(stem(file))) ?? return false
+    for p in same {
+        if file_size(p) == size && std.text.lower(ending(p)) == std.text.lower(ending(file)) { return true }
+        // Of a pair the library lists only the RAW.
+        if file_size("${p[0..p.len() - ending(p).len()]}${ending(file)}") == size { return true }
+    }
+    false
+}
+
+fn App.arrive(mut a: App, move got: Answer) needs { Cam, Well, std.sys.Fs } {
+    if got.kind != a.take.from || got.id != a.take.here { return }
+    a.take.waiting = false
+    a.take.trouble = if got.how == "ok" { "" } else { got.how.clone() }
+    if a.take.from != FROM_CARD && (!got.lines.is_empty() || a.take.columns.is_empty()) { a.take.columns.push(Column { of: got.id.clone(), lines: got.lines.clone() }) }
+    a.shots = got.shots.clone()
+    a.refresh_saved()
+    // All of Photos could be many thousands, so there nothing is checked until asked for.
+    let all = !(a.take.from == FROM_PHOTOS && got.id == "all")
+    for i in 0..a.shots.len() { a.shots[i].selected = all && !a.shots[i].saved }
+    a.open_page(0)
+    let n = a.shots.len()
+    Cam.log("import: $n photos in ${a.take.title}")
+    // It opens on the first thing worth showing.
+    if got.id.is_empty() {
+        let first = if a.take.from == FROM_PHOTOS { "All photos" } else { "Pictures" }
+        if (a.take.columns[0].lines.find_index { x => x.name == first }) is .Some(line) { a.open_line(0, line) }
+    }
+}
+
+/// Opens a folder or an album from a column. What was open beside it closes.
+fn App.open_line(mut a: App, col: u64, line: u64) needs { Well } {
+    if a.taking() || col >= a.take.columns.len() || line >= a.take.columns[col].lines.len() { return }
+    let x = a.take.columns[col].lines[line].clone()
+    if x.id.is_empty() { return }
+    while a.take.columns.len() > col + 1 { a.take.columns.truncate(a.take.columns.len() - 1) }
+    a.take.columns[col].on = x.id.clone()
+    a.take.title = x.name.clone()
+    a.name_it(if x.id == "all" { "" } else { x.name.clone() })
+    a.ask_for(x.id)
+}
+
+/// Something is being copied, so the source must stay as it is.
+pub fn App.taking(a: App) -> bool { a.active_jobs() > 0 || a.take.running }
+
+/// A photo that would be copied if it is checked.
+fn App.counts(a: App, s: Shot) -> bool { !(a.take.skip && s.saved) }
+
+/// Every turn of the clock: cards that come and go, answers, permission, and how far copying is.
+fn App.step_take(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    if a.take.fetching { a.step_fetch() }
+    if !a.importing { return }
+    if a.take.cards_wait == 0 {
+        a.take.cards_wait = 20
+        let buf: Vec<u8> = Vec.filled(8192, 0u8)
+        let n = Well.cards(mut buf)
+        let cards: Vec<Card> = []
+        for line in (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split(RS) { let f = line.split(SEP); if f.len() == 2 { cards.push(Card { path: f[0].clone(), name: f[1].clone() }) } }
+        if cards != a.take.cards {
+            a.take.cards = move cards
+            let card = a.take.card.clone()
+            if a.take.from == FROM_CARD && !(a.take.cards.any { c => c.path == card }) && !a.take.running { a.go_to(FROM_MAC, "") }
+        }
+    } else { a.take.cards_wait -= 1 }
+    if a.take.from == FROM_PHOTOS && a.take.allowed != 1 {
+        a.take.allowed = Well.allowed()
+        if a.take.allowed == 1 { a.go_to(FROM_PHOTOS, "") }
+    }
+    let size = Well.size()
+    if size > 0 {
+        let buf: Vec<u8> = Vec.filled(size, 0u8)
+        let n = Well.take(mut buf)
+        a.arrive(parse_answer(std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""))
+    }
+    if a.take.from != FROM_CAMERA || a.phase == .Ready { a.step_big(); a.read_take_info() }
+}
+
+/// "9 May 2026, 18:02" of "2026:05:09 18:02:11".
+pub fn exif_day(s: str) -> str {
+    let halves = s.split(" ")
+    if halves.len() != 2 { return "" }
+    let (d, t) = (halves[0].split(":"), halves[1].split(":"))
+    if d.len() != 3 || t.len() < 2 || num_of(d[1]) == 0 || num_of(d[1]) > 12 || num_of(d[2]) == 0 { return "" }
+    let months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")
+    "${num_of(d[2])} ${months[num_of(d[1]) - 1]} ${d[0]}, ${t[0]}:${t[1]}"
+}
+
+/// The shooting data of the photo in hand, when it is a file on a disk.
+fn App.read_take_info(mut a: App) needs { Dark } {
+    if a.take.at >= a.shots.len() || !a.take.about { return }
+    let s = a.shots[a.take.at].clone()
+    if s.id.is_empty() || a.take.from == FROM_PHOTOS || a.take.info_for == s.id { return }
+    let buf: Vec<u8> = Vec.filled(512, 0u8)
+    let n = Dark.info(s.id, mut buf)
+    let parts = (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split("|")
+    a.take.info_for = s.id.clone()
+    a.take.info = ""
+    a.take.taken = ""
+    if parts.len() == 4 { a.take.taken = exif_day(parts[3]); a.take.info = parts[2].clone(); a.shots[a.take.at].w = num_of(parts[0]); a.shots[a.take.at].h = num_of(parts[1]) }
+}
+
+/// The large picture of one photo. Off a camera the whole file has to come first.
+fn App.step_big(mut a: App) needs { Cam, Well } {
+    if a.take.view != 2 || a.take.at >= a.shots.len() || a.taking() { return }
+    let s = a.shots[a.take.at].clone()
+    let of = "${s.storage}/${s.dir}/${s.base}/${s.id}"
+    if a.take.big.of != of {
+        if !a.take.big.image.is_none() { a.stale.push(a.take.big.image) }
+        a.take.serial += 1
+        let (cache, n) = (a.cache.clone(), a.take.serial)
+        a.take.big = Big { of, path: "$cache/Import/big-$n.jpg", image: ui.ImageId.none(), state: .Loading }
+        if a.take.from != FROM_CAMERA { a.take.big.req = Well.thumb(a.take.from.to_i64().to_i32(), s.id, a.take.big.path, 2000) }
+        else {
+            let file = s.preview_file()
+            if s.size_of(file) == 0 || file == s.movie { a.take.big.state = .Failed; return } // the small picture has to do
+            a.take.big.file = "$cache/Import/whole-$n${ending(file)}"
+            Cam.expect(s.size_of(file))
+            a.take.big.req = Cam.http_get(photo_url(s, file, false), a.take.big.file, 0)
+        }
+        return
+    }
+    if a.take.big.state != .Loading { return }
+    let st = Cam.http_state(a.take.big.req)
+    if st == 0 { return }
+    if st < 0 { a.take.big.state = .Failed; return }
+    if a.take.big.file.is_empty() { a.take.big.state = .OnDisk; return }
+    a.take.big.req = Well.thumb(0, a.take.big.file, a.take.big.path, 2000)
+    a.take.big.file = ""
+}
+
+// ------------------------------------------------------------------ Importing
+
+/// Makes the project the import goes into, if it asks for one, and says which it is.
+fn App.home_for(mut a: App) -> u64 needs { Dark, std.sys.Fs } {
+    a.lab.open()
+    a.take.made = 0
+    if a.take.to != TO_NEW { return if a.lab.group_at(a.take.to).is_some() { a.take.to } else { 0 } }
+    if a.take.split { return BY_DAY }
+    let name = std.text.trim(a.take.name)
+    let id = a.lab.add_group(PROJECT, if name.is_empty() { "Untitled project" } else { name }, [])
+    let ix = a.lab.group_at(id) ?? return 0
+    a.lab.shelf.groups[ix].within = if a.lab.can_hold(a.take.within, PROJECT) { a.take.within } else { 0 }
+    a.lab.unsaved = true
+    a.take.made = id
+    id
+}
+
+/// An import that brought nothing leaves no empty project behind.
+fn App.unmake(mut a: App) { if a.take.made > 0 { a.lab.drop_group(a.take.made); a.lab.unsaved = true; a.lab.relist() }; a.take.made = 0 }
+
+/// Copies the checked photos from a folder, a card or Photos.
+fn App.start_take(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    let files: Vec<str> = []
+    let ids: Vec<str> = []
+    for s in a.shots {
+        if !s.selected || !a.counts(s) { continue }
+        ids.push(s.id.clone())
+        if a.take.from != FROM_PHOTOS { let dir = s.dir; for f in s.files(a.format) { files.push("$dir/$f") } }
+    }
+    if ids.is_empty() { return }
+    a.problem = ""
+    a.note = ""
+    a.into = a.home_for()
+    a.take.given.clear()
+    a.take.total = ids.len()
+    a.take.fetched = 0
+    a.take.running = true
+    if a.take.from == FROM_PHOTOS {
+        a.take.fetching = true
+        Well.fetch(joined(ids, RS), match a.format { .Both => 0i32, .Jpeg => 1i32, .Raw => 2i32 })
+        return
+    }
+    if a.take.refer && a.take.from == FROM_MAC {
+        // The library points at them where they are.
+        for f in files { if !a.lab.outside.contains(f) { a.lab.outside.push(f.clone()) } }
+        a.lab.scan()
+        a.lab.arrived = []
+        for f in files { a.lab.arrived.push("=$f") }
+        a.finish_take(files.len())
+        return
+    }
+    a.lab.copy_in(files, a.take.skip)
+}
+
+fn App.step_fetch(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    a.take.fetched = Well.fetched()
+    if a.lab.bringing.on { return } // dropped meanwhile, and nearly done
+    let size = Well.fetch_size()
+    if size == 0 { return }
+    let buf: Vec<u8> = Vec.filled(size, 0u8)
+    let n = Well.fetch_take(mut buf)
+    a.take.fetching = false
+    let files: Vec<str> = []
+    for line in (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split(RS) {
+        if line.is_empty() { continue }
+        let f = line.split(SEP)
+        a.take.given.push((f[0].clone(), f.len() - 1))
+        for i in 1..f.len() { files.push(f[i].clone()) }
+    }
+    if files.is_empty() { a.lab.arrived = []; a.finish_take(0); return }
+    a.lab.copy_in(files, a.take.skip)
+}
+
+/// Everything asked for has been copied, or couldn't be.
+fn App.finish_take(mut a: App, kept: u64) needs { Cam, Dark, Well, std.sys.Fs } {
+    Well.clean()
+    a.take.running = false
+    a.fresh.clear()
+    let added = 0u64
+    let here = 0u64
+    let failed = 0u64
+    for line in a.lab.arrived {
+        if line.is_empty() { continue }
+        if line.starts_with("!") { failed += 1; continue }
+        let path = line[1..line.len()].clone()
+        if !a.lab.files.contains(path) { continue } // the JPEG beside a RAW
+        if line.starts_with("+") { added += 1 } else { here += 1 }
+        a.lab.gone.remove(path) // importing a removed photo again puts it back
+        a.fresh.push(path)
+    }
+    // Each photo from Photos came as some files in a row: remember what it became.
+    let k: u64 = 0
+    let lost: u64 = 0
+    for (id, n) in a.take.given {
+        if n == 0 { lost += 1 }
+        for i in k..std.num.min(k + n, a.lab.arrived.len()) { let line = a.lab.arrived[i].clone(); if line.len() > 1 && !line.starts_with("!") { a.lab.taken.insert(id.clone(), line[1..line.len()].clone()); break } }
+        k += n
+    }
+    if kept > 0 { added = a.fresh.len(); here = 0 }
+    if a.fresh.is_empty() { a.unmake() } else {
+        a.lab.describe(a.fresh, a.take.caption, a.take.words)
+        if a.into > 0 { a.lab.adopt(a.into, a.fresh) }
+        a.lab.unsaved = true
+    }
+    a.refresh_saved()
+    let why = a.lab.arrived_why.clone()
+    let said = brought(added, here, failed, 0, why)
+    if lost > 0 { if !said.is_empty() { said.push(". ") }; said.push(if lost == 1 { "1 photo couldn't be had from Photos" } else { "$lost photos couldn't be had from Photos" }) }
+    a.note = said.clone()
+    if failed > 0 || lost > 0 || a.fresh.is_empty() { a.problem = if said.is_empty() { "Nothing was imported." } else { said.clone() } }
+    if !a.fresh.is_empty() { for i in 0..a.shots.len() { if a.shots[i].saved { a.shots[i].selected = false } } }
+    a.take.made = 0
+    if a.importing && a.problem.is_empty() { a.show_fresh() } else { a.lab.relist() }
+    a.lab.note = said
+}
+
+/// Leaves Import for what came in.
+fn App.show_fresh(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    a.on(Msg.Dialog { open: false })
+    if a.into > 0 && a.lab.group_at(a.into).is_some() { a.lab.lib(.Source { filter: GROUP, group: a.into }); if a.lab.filtering() { a.lab.query = Query {} }; a.lab.relist() } else { a.lab.show_all(); a.lab.relist() }
+    a.lab.pick(a.fresh)
+}
+
+/// Copies files into the library's own folder. Lab.watch_files notices when it is done.
+fn Lab.copy_in(mut l: Lab, files: Vec<str>, once: bool) needs { Dark } {
+    l.bringing = Bring { on: true, total: files.len(), ours: true }
+    let root = l.root
+    Dark.bring(joined(files, SEP), if once { joined(l.files, SEP) } else { "" }, "$root/$ADDED")
+}
+
+/// Gives photos that have just come in a caption and keywords, parted by commas.
+pub fn Lab.describe(mut l: Lab, paths: Vec<str>, caption: str, words: str) {
+    let said = std.text.trim(caption)
+    let list: Vec<str> = []
+    for w in words.split(",") { if !std.text.trim(w).is_empty() { list.push(l.learn(w)) } }
+    if said.is_empty() && list.is_empty() { return }
+    for p in paths {
+        let t = l.tag(p)
+        if !said.is_empty() { t.caption = said.clone() }
+        for w in list { if !t.words.contains(w) { t.words.push(w.clone()) } }
+        l.tags.insert(p.clone(), t)
+    }
+    l.unsaved = true
+}
+
+// ------------------------------------------------------------------ Messages
+
+fn App.on_take(mut a: App, m: TakeMsg) needs { Cam, Dark, Well, std.sys.Fs } {
+    if a.lab.naming && !(m is .Look { .. }) { a.lab.stop_typing() }
+    match m {
+        .From { kind, card } => a.go_to(kind, card)
+        .Ask => { Well.ask(); a.take.allowed = Well.allowed() }
+        .Folder { col, line } => a.open_line(col, line)
+        .Slide { right } => { a.take.slid = if right { a.take.slid + 1 } else if a.take.slid > 0 { a.take.slid - 1 } else { 0 } }
+        .Look { at } => { if at < a.shots.len() { a.take.at = at }; if a.lab.naming { a.lab.stop_typing() } }
+        .Open { at } => { if at < a.shots.len() { a.take.at = at; a.take.view = if a.take.view == 2 { 0 } else { 2 } } }
+        .Step { by } => {
+            if a.shots.is_empty() { return }
+            a.take.at = std.num.clamp(a.take.at.to_i64() + by, 0i64, a.shots.len().to_i64() - 1).to_u64()
+            if a.take.at / PAGE != a.page { a.open_page(a.take.at / PAGE) }
+        }
+        .Check { at, to } => {
+            if a.taking() || at >= a.shots.len() { return }
+            let on = !a.shots[at].selected
+            // With Shift, everything from the last one looked at to this one.
+            let (lo, hi) = if to { (std.num.min(at, a.take.at), std.num.max(at, a.take.at)) } else { (at, at) }
+            for i in lo..hi + 1 { a.shots[i].selected = on && a.counts(a.shots[i]) }
+            a.take.at = at
+        }
+        .CheckHere => a.on_take(.Check { at: a.take.at, to: false })
+        .All { on } => { if !a.taking() { for i in 0..a.shots.len() { a.shots[i].selected = on && a.counts(a.shots[i]) } } }
+        .View { ix } => a.take.view = ix
+        .Size { w } => a.take.size = std.f32.clamp(w, TAKE_LEAST, TAKE_MOST)
+        .Tall { kind, by } => { if kind == .Start { a.take.tall_from = a.take.tall } else { a.take.tall = std.f32.round(std.f32.clamp(a.take.tall_from - by, COLS_LEAST, std.num.min(COLS_MOST, std.num.max(a.lab.win_h - 400.0, COLS_LEAST)))) } }
+        .Page { by } => { let to = a.page.to_i64() + by; if to >= 0 && to.to_u64() < a.pages() { a.open_page(to.to_u64()); a.take.at = a.page * PAGE } }
+        .Into { id } => {
+            let ix = a.lab.group_at(id) ?? return
+            if a.lab.shelf.groups[ix].kind == FOLDER { a.take.to = TO_NEW; a.take.within = id } else if holds_photos(a.lab.shelf.groups[ix].kind) { a.take.to = id }
+        }
+        .Aim => { a.lab.open(); a.take.to = a.lab.pick_home(a.take.to) }
+        .Split => a.take.split = !a.take.split
+        .Skip => { a.take.skip = !a.take.skip; if a.take.skip { for i in 0..a.shots.len() { if a.shots[i].saved { a.shots[i].selected = false } } } }
+        .Store => { let at = Dark.menu("${ticked(!a.take.refer, "In Bloom's folder in Pictures")}\n${ticked(a.take.refer, "In their current location")}"); if at >= 0 { a.take.refer = at == 1 } }
+        .More => {
+            let at = Dark.menu("${ticked(a.take.about, "File info")}\n${ticked(a.take.words_on, "Caption and keywords")}")
+            if at == 0 { a.take.about = !a.take.about }
+            if at == 1 { a.take.words_on = !a.take.words_on }
+        }
+    }
+}
+
+/// The menu of places an import can go.
+fn Lab.pick_home(mut l: Lab, now: u64) -> u64 needs { Dark } {
+    let text = "${ticked(now == TO_NEW, "New project")}\n${ticked(now == 0, "No project")}"
+    let ids: Vec<u64> = [TO_NEW, 0]
+    for g in l.shelf.groups { if holds_photos(g.kind) { if ids.len() == 2 { text.push("\n-"); ids.push(now) }; let name = plain_name(g.name); text.push(if g.id == now { "\n*$name" } else { "\n$name" }); ids.push(g.id) } }
+    let at = Dark.menu(text)
+    if at < 0 || at.to_u64() >= ids.len() { now } else { ids[at.to_u64()] }
+}
+
+/// "Import 51 photos into a new project named “Wyoming”."
+pub fn App.promise(a: App) -> (str, str) {
+    let n = a.selected()
+    let count = if n == 0 { "Nothing is checked" } else { "Import ${things(n)}" }
+    if n == 0 { return (count, if a.shots.is_empty() { "" } else if a.take.skip && (a.shots.all { s => s.saved }) { "These are all in your library already." } else { "Check the photos to import." }) }
+    let name = ui.tokens.fit(if std.text.trim(a.take.name).is_empty() { "Untitled project" } else { a.take.name }, 30, .Right)
+    (count, if a.take.to == TO_NEW { if a.take.split { "into a new project for each day." } else { "into a new project named “$name”." } } else if a.lab.group_at(a.take.to) is .Some(ix) { "into “${ui.tokens.fit(a.lab.shelf.groups[ix].name, 30, .Right)}”." } else { "into your library." })
+}

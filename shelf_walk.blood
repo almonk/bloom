@@ -4,13 +4,13 @@ namespace bloom
 
 fn shelf_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost } { let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-shelf-shots/$name.png") }) }
 
-fn settle(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn settle(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     run_for(mut r, mut a, mut pixels, 150)
     for _ in 0..80 { if !a.lab.busy() { break }; run_for(mut r, mut a, mut pixels, 60) }
     run_for(mut r, mut a, mut pixels, 120)
 }
 
-fn type_text(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, text: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn type_text(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, text: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     for c in text.chars() { let s = ""; s.push_char(c); Hand.press(s, 0); run_for(mut r, mut a, mut pixels, 25) }
 }
 
@@ -25,7 +25,7 @@ fn Lab.strip_point(l: Lab, n: u64) -> (f32, f32) {
 
 fn wrong(ok: bool, what: str) needs { Cam } { if !ok { Cam.log("failed: $what") } }
 
-pub fn walk_shelf(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_shelf(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-shelf-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     run_for(mut r, mut a, mut pixels, 1200)

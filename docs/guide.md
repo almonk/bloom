@@ -2,8 +2,19 @@
 
 ## Bringing photos in
 
-Import is a dialog over the photos (Command-I, or by itself when the camera is plugged in). It closes once everything is copied and
-shows what came in; put away earlier, it goes on copying.
+Import (Command-I, or by itself when a camera is plugged in) takes the place of the photos. Choose where from at the top left: folders
+on this Mac, the Photos app, a memory card or the camera. Folders and albums open in the columns under the pictures.
+
+- Everything new is checked; click the box under a photo, or hold Shift to check a run. In All photos nothing is checked to begin with.
+- On the right, choose a new project, one for each day, or an existing one. Clicking a project or album on the left does the same, and
+  clicking a folder puts the new project in it.
+- Photos already in the library have a green mark and are left out. Turn off Skip duplicates to bring them in again.
+- Photos on this Mac can stay where they are: choose Current location under Store files. If they move, Bloom loses sight of them.
+- Import settings adds a caption and keywords for every photo.
+- Double-click a photo to see it large. Space checks it, and the arrow keys move along.
+- macOS asks before Bloom may look in Photos. It copies the originals, without edits made in Photos, and never changes that library.
+
+Import closes once everything is copied and shows what came in; put away earlier, it goes on copying.
 
 Drag photos or folders in from the Finder, or pictures from Photos, onto the window or onto a project, album or light table. They are
 copied to Ricoh GR/Added and the originals stay put; one that is already in the library isn't copied twice.

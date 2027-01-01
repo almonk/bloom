@@ -72,6 +72,9 @@ pub const TYPE_WORD: u64 = 3
 pub const TYPE_CAPTION: u64 = 4
 pub const TYPE_RULE: u64 = 5
 pub const TYPE_PLACE: u64 = 6
+pub const TYPE_PROJECT: u64 = 7 // these three in Import, which keeps what is typed
+pub const TYPE_SAY: u64 = 8
+pub const TYPE_WORDS: u64 = 9
 
 pub const HUD_WORDS: u64 = 1
 pub const HUD_AUTO: u64 = 2

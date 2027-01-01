@@ -31,7 +31,7 @@ fn shape_roll(mut l: Lab) {
     l.refresh_focus()
 }
 
-fn sheettest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn sheettest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     if step == 0 { a.on(Msg.Dialog { open: false }); shape_roll(mut a.lab); step = 1; return }
     let sheet_on = !a.lab.batch.is_empty() && !a.lab.batch[0].cells.is_empty()
     if sheet_on && a.lab.sheet.now >= 3 && step == 13 {

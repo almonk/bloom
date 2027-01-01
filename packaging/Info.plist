@@ -21,9 +21,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.15.1</string>
+	<string>2.16.0</string>
 	<key>CFBundleVersion</key>
-	<string>39</string>
+	<string>40</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.photography</string>
 	<key>LSArchitecturePriority</key>
@@ -43,6 +43,12 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Pairs with your Ricoh GR and turns on its Wi-Fi.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Shows the photos on your desktop in Import.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Shows the photos in your Documents folder in Import.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Shows the photos in your Downloads folder in Import.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
@@ -53,9 +59,15 @@
 	<string>macOS requires this to find the camera's Wi-Fi network. Your location is never read.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>macOS requires this to find the camera's Wi-Fi network. Your location is never read.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Shows the photos on a network disk in Import.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Shows your Photos library in Import, so you can copy photos from it. Bloom never changes it.</string>
 	<key>NSPicturesFolderUsageDescription</key>
 	<string>Saves imported and exported photos in your Pictures folder.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Shows the photos on a memory card or disk in Import.</string>
 </dict>
 </plist>

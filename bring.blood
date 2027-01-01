@@ -6,7 +6,8 @@ const SEP: str = "\x1f"
 const ADDED: str = "Added"
 
 /// A drop being copied. `to` is the project, album or light table it goes into, or 0.
-pub struct Bring { on: bool = false, total: u64 = 0, done: u64 = 0, odd: u64 = 0, to: u64 = 0 }
+/// `ours` when Import asked for it.
+pub struct Bring { on: bool = false, total: u64 = 0, done: u64 = 0, odd: u64 = 0, to: u64 = 0, ours: bool = false }
 
 /// Files held over the window.
 @derive(Copy) pub struct Held { on: bool = false, x: f32 = 0.0, y: f32 = 0.0, tab: u64 = 0 }
@@ -86,6 +87,14 @@ fn brought(added: u64, here: u64, failed: u64, odd: u64, why: str) -> str {
 
 /// `lines` is what became of each file: + copied, = already in the library, ! failed.
 pub fn Lab.arrive(mut l: Lab, lines: [str], why: str) needs { Dark, std.sys.Fs } {
+    if l.bringing.ours { // App.finish_take has the rest
+        l.bringing = Bring {}
+        l.arrived = []
+        for line in lines { l.arrived.push(line.clone()) }
+        l.arrived_why = why.clone()
+        l.scan()
+        return
+    }
     let to = l.bringing.to
     let odd = l.bringing.odd
     l.bringing = Bring {}

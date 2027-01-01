@@ -1,0 +1,546 @@
+/// Import on screen: the list of sources over the library, the browser of what is on one, its folders or albums, and where it all goes.
+namespace bloom
+
+const PANE_HEAD: f32 = 24.0
+const SOURCE_H: f32 = 30.0
+const COL_W: f32 = 186.0
+const COL_ROW: f32 = 20.0
+const AIM_W: f32 = 284.0
+const AIM_LABEL: f32 = 84.0
+
+/// A line of the pane. `icon` is one of the toolbar's.
+struct Source { kind: u64, card: str = "", name: str, icon: str, more: str = "" }
+
+fn App.sources(a: App) -> Vec<Source> {
+    let out: Vec<Source> = [Source { kind: FROM_MAC, name: "This Mac", icon: "mac" }, Source { kind: FROM_PHOTOS, name: "Photos", icon: "app-photos" }]
+    for c in a.take.cards { out.push(Source { kind: FROM_CARD, card: c.path.clone(), name: c.name.clone(), icon: "card" }) }
+    if a.camera_on() { out.push(Source { kind: FROM_CAMERA, name: if a.model.is_empty() { "Camera" } else { a.model.clone() }, icon: camera_icon(a.lab.cameras, a.model), more: match a.phase { .Ready => "${a.roll.len()}", .Failed => "!", _ => "" } }) }
+    out
+}
+/// A camera is plugged in, or there is something to say about one.
+pub fn App.camera_on(a: App) -> bool { a.fake || a.usb || a.phase != .Idle }
+
+/// A box to check, drawn rather than a symbol so that it sits on whole pixels.
+fn check_mark(mut v: ui.View<Msg>, on: bool, off: bool) {
+    let dim = v.style(ui.Style { opacity: if off { 0.4 } else { 1.0 } })
+    v.stack("box", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: dim }) { mut v =>
+        if on { skin(mut v, 3.5, 0.0, Metal { top: 0x6d9be0, bottom: 0x3a6dbd, edge: 0, light: 0.3 }) } else { well(mut v, 3.5); let rim = v.style(ui.Style { radius: 3.5, border_w: 1.0, border: .Some(if setting(v) > 0.3 { shade(0.4) } else { lighten(0.2) }) }); v.rect("rim", ui.Box { w: .Fill, h: .Fill, style: rim }) }
+        if on { v.canvas_static("tick", ui.Size { w: 14.0, h: 14.0 }) { mut c =>
+            let pen = ui.canvas.StrokeStyle { width: 1.75, ink: rgb(0xffffff) }
+            c.line(ui.canvas.Pt { x: 3.75, y: 7.5 }, ui.canvas.Pt { x: 6.0, y: 9.75 }, pen)
+            c.line(ui.canvas.Pt { x: 6.0, y: 9.75 }, ui.canvas.Pt { x: 10.25, y: 4.5 }, pen)
+        } }
+    }
+}
+
+fn check_line(mut v: ui.View<Msg>, label: str, on: bool, off: bool, msg: Msg) {
+    let ink = text_style(mut v, 11.5, ui.FACE_REGULAR, if off { 0x6c6c6c } else { 0xd2d2d2 })
+    v.stack(label, ui.Box { w: .Fill, h: .Fixed(20.0) }) { mut v =>
+        v.row("r", ui.Box { h: .Fill, align: .Center, gap: 7.0 }) { mut v => check_mark(mut v, on, off); v.text_box("t", label, .Fill, .Hug, ink) }
+        hit(mut v, label, 3.0, off, msg)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    }
+}
+
+/// The sources, over the library they go into.
+fn draw_sources(a: App, mut v: ui.View<Msg>) {
+    let busy = a.taking()
+    let bg = v.style(ui.Style { gradient: ramp(sunken(v, 0x1c1c1c), sunken(v, 0x242424)) })
+    let rows = a.sources()
+    v.col("pane", ui.Box { h: .Hug, pad: ui.Insets { bottom: 7.0 }, style: bg }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(PANE_HEAD), align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+            v.stack("x", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0) }) { mut v =>
+                v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.system_symbol("s", "xmark.square.fill", 14.0, 11.0, 1u8, .Color { color: rgb(pen_over(0x9a9a9a, 0x202020, sunken(v, 0x202020))) }) }
+                hit(mut v, "Close Import", 3.0, false, Msg.Dialog { open: false })
+            }
+            v.text_box("t", "IMPORT", .Fill, .Hug, v.style(type_style(10.5, ui.FACE_SEMIBOLD, pen_over(0xa8a8a8, 0x202020, sunken(v, 0x202020)))))
+        }
+        for i in 0..rows.len() {
+            let s = rows[i]
+            let on = s.kind == a.take.from && s.card == a.take.card
+            let bar = if on { plate(mut v, 4.0, 0x5a6d83, 0x43536a, 0x1a222c) } else { v.style(ui.Style { radius: 4.0, hover_bg: .Some(glint(v, 0.05)), bg: .Some(ui.Color.clear()) }) }
+            let ink = raw_style(mut v, 12.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if on { 0xffffff } else { pen_over(0xd0d0d0, 0x202020, sunken(v, 0x202020)) })
+            let num = raw_style(mut v, 10.5, ui.FACE_TABULAR_MONO, if on { 0xd8e2ee } else { pen_over(FAINT, 0x202020, sunken(v, 0x202020)) })
+            v.row_ix(i, ui.Box { h: .Fixed(SOURCE_H), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                v.stack("r", ui.Box { h: .Fill, style: bar }) { mut v =>
+                    v.row("c", ui.Box { h: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: 4.0, right: 8.0 } }) { mut v =>
+                        let side = TOOL_ICON + TOOL_EDGE * 2.0
+                        if a.lab.tool_icon(s.icon) is .Some(id) { v.image("i", ui.Size { w: side, h: side }, id) } else { v.spacer("i", .Fixed(side), .Fixed(side)) }
+                        v.text_box("n", ui.tokens.fit(s.name, a.lab.side_fits(26), .Right), .Fill, .Hug, ink)
+                        if s.kind == FROM_CAMERA && a.phase != .Ready && a.phase != .Failed { ui.kit.spinner(mut v, "spin", 13.0, rgb(0xb0b0b0)) }
+                        else if !s.more.is_empty() { v.text_box("m", s.more, .Hug, .Hug, num) }
+                    }
+                    hit(mut v, "Import from ${s.name}", 4.0, busy || on, take_msg(.From { kind: s.kind, card: s.card.clone() }))
+                }
+            }
+        }
+        if !a.camera_on() {
+            v.row("hint", ui.Box { h: .Fixed(20.0), align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v => v.text_box("t", "Plug in a camera to see it here.", .Fill, .Hug, v.style(type_style(11.0, ui.FACE_REGULAR, pen_over(0x858585, 0x202020, sunken(v, 0x202020))))) }
+        }
+    }
+}
+
+/// The library under the sources. Only what photos can go into is lit; a click there makes it the destination.
+fn draw_homes(a: App, mut v: ui.View<Msg>) {
+    let l = a.lab
+    let rows = l.side_rows()
+    v.scroll("homes", ui.Box { h: .Fill, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+        v.col("rows", ui.Box {}) { mut v =>
+            for i in 0..rows.len() {
+                let r = rows[i]
+                if r.head { v.row_ix(i, ui.Box { h: .Fixed(ROW_H), align: .End, pad: ui.Insets { left: 12.0, bottom: 4.0 } }) { mut v => carved(mut v, "t", r.label, .Fill, 10.5, ui.FACE_SEMIBOLD, .Left, 0x8e8e8e) }; continue }
+                let ok = r.filter == GROUP && (holds_photos(r.kind) || r.kind == FOLDER) && !a.taking()
+                let on = r.filter == GROUP && (a.take.to == r.group || (a.take.to == TO_NEW && !a.take.split && a.take.within == r.group))
+                let bar = if on { plate(mut v, 4.0, 0x585858, 0x4a4a4a, 0x202020) } else { v.style(ui.Style { radius: 4.0 }) }
+                let faint = v.style(ui.Style { opacity: if r.filter == GROUP && (holds_photos(r.kind) || r.kind == FOLDER) { 1.0 } else { 0.38 } })
+                let name = raw_style(mut v, 11.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { pen_on(v, WHITE, 0x515151) } else { pen(v, 0xc8c8c8) })
+                let num = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(rgb(pen(v, if on { 0xc8c8c8 } else { FAINT }))) })
+                v.row_ix(i, ui.Box { h: .Fixed(ROW_H), pad: ui.Insets.xy(6.0, 0.0), style: faint }) { mut v =>
+                    v.stack("r", ui.Box { h: .Fill, style: bar }) { mut v =>
+                        v.row("c", ui.Box { h: .Fill, align: .Center, gap: 5.0, pad: ui.Insets { left: 21.0 + r.depth.to_f64().to_f32() * 14.0, right: 7.0 } }) { mut v =>
+                            if l.icon(r.symbol) is .Some(id) { v.image("s", ui.Size { w: 16.0, h: 16.0 }, id) } else { v.spacer("s", .Fixed(16.0), .Fixed(16.0)) }
+                            v.text_box("n", ui.tokens.fit(if r.label.is_empty() { "Untitled" } else { r.label }, l.side_fits(30) - std.num.min(r.depth * 2, 12), .Right), .Fill, .Hug, name)
+                            if r.count > 0 { v.text_box("c", "${r.count}", .Hug, .Hug, num) }
+                        }
+                        if ok { hit(mut v, "Import into ${r.label}", 4.0, false, take_msg(.Into { id: r.group })) }
+                        if r.folds {
+                            v.row("f", ui.Box { h: .Fill, pad: ui.Insets { left: 4.0 + r.depth.to_f64().to_f32() * 14.0 } }) { mut v =>
+                                v.stack("fold", ui.Box { w: .Fixed(12.0), h: .Fill }) { mut v =>
+                                    v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => chevron(mut v, "tri", if r.open { 1.0 } else { 0.0 }, rgb(if on { pen_on(v, 0xe0e0e0, 0x515151) } else { pen(v, 0xb0b0b0) }), .None) }
+                                    hit(mut v, if r.open { "Close ${r.label}" } else { "Open ${r.label}" }, 2.0, false, lib_msg(.Fold { id: r.group }))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ The pictures
+
+fn Shot.file_name(s: Shot) -> str { let f = s.preview_file(); if f.is_empty() { s.base.clone() } else { f } }
+
+fn draw_take_tile(a: App, mut v: ui.View<Msg>, i: u64, long: f32, high: f32) {
+    let at = a.page * PAGE + i
+    let s = a.shots[at]
+    let t = a.thumbs[i]
+    let (w, h) = small_size(t.shape, long, long)
+    let here = at == a.take.at
+    let counts = a.counts(s)
+    let name = bed_style(mut v, 11.0, ui.FACE_REGULAR, if !counts { 0x7c7c7c } else if here { WHITE } else { 0xc4c4c4 })
+    let pale = v.style(ui.Style { opacity: if !counts { 0.45 } else if s.selected { 1.0 } else { 0.72 } })
+    v.col_ix(i, ui.Box { w: .Fixed(long), h: .Fixed(high + 24.0), gap: 5.0, justify: .End }) { mut v =>
+        v.row("m", ui.Box { justify: .Center }) { mut v =>
+            v.stack("p", ui.Box { w: .Fixed(w), h: .Fixed(h), style: pale }) { mut v =>
+                framed(mut v, Tile { image: if t.state == .Shown { t.image } else { ui.ImageId.none() } }, w, h, if here { WHITE } else { bed(v, 0x262626) })
+                if t.state == .Failed { v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.system_symbol("s", "photo", 28.0, 20.0, 0u8, .Color { color: rgb(0x5a5a5a) }) } }
+                if s.saved { v.row("here", ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .End, pad: ui.Insets.xy(6.0, 6.0) }) { mut v => v.system_symbol("s", "checkmark.circle.fill", 15.0, 12.0, 1u8, .Color { color: rgb(0x8fce88) }) } }
+            }
+            v.on_input(|move e| match e.kind { .Down { button, clicks } => if button != .Left { .Take } else { .Send(take_msg(if clicks >= 2 { TakeMsg.Open { at } } else { TakeMsg.Look { at } })) }, _ => .Pass })
+        }
+        v.row("cap", ui.Box { h: .Fixed(19.0), justify: .Center }) { mut v =>
+            v.row("box", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+                check_mark(mut v, s.selected && counts, !counts)
+                v.text_box("n", ui.tokens.fit(s.file_name(), ((long - 20.0) / 6.4).to_f64().to_u64(), .Middle), .Hug, .Hug, name)
+            }
+            v.on_input(|move e| match e.kind { .Down { button, .. } => if button == .Left { .Send(take_msg(.Check { at, to: e.mods.shift })) } else { .Take }, _ => .Pass })
+            v.describe(if s.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if s.saved { "${s.base}, already in the library" } else { s.base })
+        }
+    }
+}
+
+fn draw_take_grid(a: App, mut v: ui.View<Msg>, wide: f32) {
+    let gap: f32 = 18.0
+    let room = wide - 40.0
+    let cols = std.num.max(((room + gap) / (a.take.size + gap)).to_f64().to_u64(), 1)
+    let w = std.f32.floor((room - gap * (cols - 1).to_f64().to_f32()) / cols.to_f64().to_f32())
+    v.col("rows", ui.Box { gap: 14.0 }) { mut v =>
+        for r in 0..(a.thumbs.len() + cols - 1) / cols {
+            let to = std.num.min((r + 1) * cols, a.thumbs.len())
+            let high: f32 = 0.0
+            for i in r * cols..to { high = std.num.max(high, small_size(a.thumbs[i].shape, w, w).1) }
+            v.row_ix(r, ui.Box { gap }) { mut v => for i in r * cols..to { draw_take_tile(a, mut v, i, w, high) } }
+        }
+    }
+}
+
+/// A line for each photo, with what there is to know before it is here.
+fn draw_take_list(a: App, mut v: ui.View<Msg>, wide: f32) {
+    v.col("rows", ui.Box {}) { mut v =>
+        for i in 0..a.thumbs.len() {
+            let at = a.page * PAGE + i
+            let s = a.shots[at]
+            let t = a.thumbs[i]
+            let here = at == a.take.at
+            let counts = a.counts(s)
+            let bar = v.style(ui.Style { radius: 3.0, bg: .Some(if here { rgb(0x4d647f) } else if i % 2 == 0 { rgb(bed(v, 0x1f1f1f)) } else { ui.Color.clear() }) })
+            let ink = raw_style(mut v, 11.5, ui.FACE_REGULAR, if here { 0xffffff } else { pen_at(v, if counts { 0xd0d0d0 } else { 0x7c7c7c }) })
+            let dim = raw_style(mut v, 11.0, ui.FACE_REGULAR, if here { 0xd4dfec } else { pen_at(v, 0x8c8c8c) })
+            v.row_ix(i, ui.Box { h: .Fixed(30.0), align: .Center, gap: 9.0, pad: ui.Insets.xy(8.0, 0.0), style: bar }) { mut v =>
+                v.stack("check", ui.Box { w: .Fixed(18.0), h: .Fill }) { mut v => v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => check_mark(mut v, s.selected && counts, !counts) } }
+                v.on_input(|move e| match e.kind { .Down { button, .. } => if button == .Left { .Send(take_msg(.Check { at, to: e.mods.shift })) } else { .Take }, _ => .Pass })
+                v.row("rest", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 9.0 }) { mut v =>
+                    v.col("pic", ui.Box { w: .Fixed(36.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        let (w, h) = small_size(t.shape, 34.0, 24.0)
+                        if t.state == .Shown { v.image("i", ui.Size { w, h }, t.image) }
+                    }
+                    v.text_box("n", s.file_name(), .Fill, .Hug, ink)
+                    v.text_box("k", s.kind_label(), .Fixed(62.0), .Hug, dim)
+                    if wide > 520.0 { v.text_box("d", if s.when > 0 { time_name(s.when) } else { "" }, .Fixed(132.0), .Hug, dim) }
+                    let size = s.jpg_size + s.raw_size + s.movie_size
+                    v.text_box("s", if s.saved { "In library" } else if size > 0 { megabytes(size) } else { "" }, .Fixed(58.0), .Hug, dim)
+                }
+                v.on_input(|move e| match e.kind { .Down { button, clicks } => if button != .Left { .Take } else { .Send(take_msg(if clicks >= 2 { TakeMsg.Open { at } } else { TakeMsg.Look { at } })) }, _ => .Pass })
+            }
+        }
+    }
+}
+
+/// One photo, as large as there is room for. A double-click goes back.
+fn draw_take_one(a: App, mut v: ui.View<Msg>, wide: f32, high: f32) {
+    let at = a.take.at
+    if at >= a.shots.len() { return }
+    let b = a.take.big
+    let i = at - a.page * PAGE
+    let (image, shape) = if b.state == .Shown { (b.image, b.shape) } else if i < a.thumbs.len() && a.thumbs[i].state == .Shown { (a.thumbs[i].image, a.thumbs[i].shape) } else { (ui.ImageId.none(), 1.5f32) }
+    let (w, h) = { let (rw, rh) = (wide - 48.0, high - 74.0); let k = std.num.min(rw, rh * shape); (std.num.max(k, 20.0f32), std.num.max(k / shape, 20.0f32)) }
+    let s = a.shots[at]
+    let counts = a.counts(s)
+    let name = bed_style(mut v, 12.0, ui.FACE_MEDIUM, 0xdcdcdc)
+    v.col("one", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        v.stack("p", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            framed(mut v, Tile { image }, w, h, bed(v, 0x262626))
+            if b.state == .Loading { v.col("wait", ui.Box { h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(12.0) }) { mut v => ui.kit.spinner(mut v, "spin", 18.0, rgb(0xd0d0d0)) } }
+        }
+        v.on_input(|move e| match e.kind { .Down { button, clicks } => if button == .Left && clicks >= 2 { .Send(take_msg(.Open { at })) } else { .Take }, _ => .Pass })
+        v.stack("cap", ui.Box { w: .Hug, h: .Fixed(20.0) }) { mut v =>
+            v.row("r", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v => check_mark(mut v, s.selected && counts, !counts); v.text_box("n", s.file_name(), .Hug, .Hug, name) }
+            hit(mut v, "Check ${s.base}", 3.0, !counts || a.taking(), take_msg(.CheckHere))
+        }
+    }
+}
+
+/// What stands in the browser when there are no photos to show in it.
+fn App.instead(a: App) -> Option<(str, str, str)> {
+    let t = a.take
+    if t.from == FROM_CAMERA && a.phase != .Ready {
+        return .Some(match a.phase {
+            .Pairing => ("", "Looking for your GR", "Turn the camera on. The first time, start pairing in its menu and accept it on both.")
+            .StartingWifi => ("", "Turning on the camera's Wi-Fi", "This takes a few seconds.")
+            .JoiningWifi => ("", "Joining the camera's Wi-Fi", "This takes a few seconds.")
+            .Leaving => ("", "Reconnecting your usual Wi-Fi", "This takes a few seconds.")
+            .Failed => ("exclamationmark.triangle", "Couldn't connect", a.error.clone())
+            .Idle => ("camera", "Plug in your camera", "Use a USB-C cable and turn the camera on.")
+            _ => ("", "Reading photos", "This takes a few seconds.")
+        })
+    }
+    if t.from == FROM_PHOTOS && t.allowed != 1 {
+        return .Some(if t.allowed == -1 { ("lock", "Bloom isn't allowed to see your photos", "Turn on Bloom under Photos in System Settings, then open it again.") } else { ("photo.on.rectangle", "Import from the Photos app", "macOS asks first. Bloom copies what you choose and never changes your Photos library.") })
+    }
+    if t.waiting { return .Some(("", if t.title.is_empty() { "Looking" } else { "Looking in ${t.title}" }, "")) }
+    if t.trouble == "denied" { return .Some(("lock", "macOS didn't let Bloom in there", "Allow Bloom in System Settings, under Privacy & Security and then Files & Folders.")) }
+    if !t.trouble.is_empty() { return .Some(("questionmark.folder", "That can't be opened", "It may have been moved, or its disk isn't connected any more.")) }
+    if !a.shots.is_empty() { return .None }
+    if t.from == FROM_CAMERA { return .Some(("photo.on.rectangle.angled", "No photos on this camera", "")) }
+    if t.from == FROM_CARD { return .Some(("sdcard", "No photos on this card", "")) }
+    .Some(("folder", if t.title.is_empty() { "Choose a folder" } else { "No photos in ${t.title}" }, if t.columns.len() > 0 && t.columns[t.columns.len() - 1].of == t.here { "Look in one of the folders below." } else { "" }))
+}
+
+fn draw_instead(a: App, mut v: ui.View<Msg>, symbol: str, head: str, more: str) {
+    let title = bed_style(mut v, 16.0, ui.FACE_SEMIBOLD, TEXT)
+    let body = bed_style(mut v, 12.0, ui.FACE_REGULAR, SOFT)
+    v.col("instead", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        if symbol.is_empty() { ui.kit.spinner(mut v, "spin", 26.0, rgb(pen_at(v, 0xb0b0b0))) } else { v.system_symbol("s", symbol, 52.0, 38.0, 0u8, .Color { color: rgb(pen_at(v, 0x6a6a6a)) }) }
+        v.spacer("s0", .Fill, .Fixed(4.0))
+        v.text_box("head", head, .Hug, .Hug, title)
+        for part in more.replace(". ", ".\n").lines() { v.text_box(part, part, .Hug, .Hug, body) }
+        if a.take.from == FROM_PHOTOS && a.take.allowed != 1 { v.spacer("s1", .Fill, .Fixed(6.0)); small_button(mut v, if a.take.allowed == -1 { "Open System Settings" } else { "Allow access" }, a.take.allowed == 2, take_msg(.Ask)) }
+        if WIRELESS && a.take.from == FROM_CAMERA && (a.phase == .Idle || a.phase == .Failed) { v.spacer("s1", .Fill, .Fixed(6.0)); small_button(mut v, "Connect without a cable", false, Msg.Connect) }
+    }
+}
+
+/// Small pictures, a list or one photo; how many; and how large. The line above the columns is pulled by its middle.
+fn draw_take_foot(a: App, mut v: ui.View<Msg>, browsing: bool) {
+    let bar = sloped(mut v, 0x434343, 0x303030)
+    let dim = text_style(mut v, 11.0, ui.FACE_REGULAR, SOFT)
+    let n = a.shots.len()
+    v.row("foot", ui.Box { h: .Fixed(33.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(10.0, 0.0), style: bar }) { mut v =>
+        v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            strip(mut v, "views", [
+                Key { symbol: "square.grid.3x2", label: "Small pictures", key: "G", on: a.take.view == 0, m: take_msg(.View { ix: 0 }) }
+                Key { symbol: "list.bullet", label: "List", key: "L", on: a.take.view == 1, m: take_msg(.View { ix: 1 }) }
+                Key { symbol: "rectangle", label: "One photo", key: "V", on: a.take.view == 2, m: take_msg(.View { ix: 2 }) }
+            ])
+        }
+        v.text_box("count", if !browsing { "" } else if n == 1 { "1 photo" } else if a.take.view == 2 { "${a.take.at + 1} of $n" } else { "$n photos" }, .Hug, .Hug, dim)
+        v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 7.0 }) { mut v =>
+            if browsing && a.pages() > 1 && a.take.view < 2 {
+                let (here, pages) = (a.page + 1, a.pages())
+                small_button(mut v, "Previous", a.page == 0, take_msg(.Page { by: -1 }))
+                v.text_box("page", "$here of $pages", .Hug, .Hug, dim)
+                small_button(mut v, "Next", here == pages, take_msg(.Page { by: 1 }))
+            }
+            if a.take.view == 0 { draw_take_size(a, mut v) }
+        }
+    }
+}
+
+fn draw_take_size(a: App, mut v: ui.View<Msg>) {
+    let at = std.f32.clamp((a.take.size - TAKE_LEAST) / (TAKE_MOST - TAKE_LEAST), 0.0, 1.0)
+    let width: f32 = 74.0
+    let knob: f32 = 11.0
+    let groove = v.style(ui.Style { radius: 2.0, gradient: ramp(sunken(v, 0x0c0c0c), sunken(v, 0x202020)), border_w: 1.0, border: .Some(rgb(metal(v, 0x141414))) })
+    v.system_symbol("small", "photo", 12.0, 8.0, 1u8, .Color { color: rgb(pen(v, SOFT)) })
+    v.stack("size", ui.Box { w: .Fixed(width), h: .Fixed(20.0) }) { mut v =>
+        v.col("g", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("line", ui.Box { h: .Fixed(4.0), style: groove }) }
+        v.row("k", ui.Box { h: .Fill, align: .Center }) { mut v => v.spacer("s", .Fixed(on_pixel(at * (width - knob))), .Fixed(1.0)); ball(mut v, "dot", knob, false) }
+        v.rect("hit", ui.Box { h: .Fill })
+        v.on_drag(|e| if e.kind == .Cancel { .None } else { .Some(take_msg(.Size { w: TAKE_LEAST + std.f32.clamp((e.x - e.rect.x - knob / 2.0) / (width - knob), 0.0, 1.0) * (TAKE_MOST - TAKE_LEAST) })) })
+    }
+    v.system_symbol("large", "photo", 16.0, 12.0, 1u8, .Color { color: rgb(pen(v, SOFT)) })
+}
+
+// ------------------------------------------------------------------ Folders and albums
+
+/// How many columns are out of sight on the left: as few as leave the newest in view.
+pub fn columns_from(n: u64, slid: u64, fit: u64) -> u64 { if n <= fit { 0 } else { std.num.min(n - fit, n - fit - std.num.min(slid, n - fit)) } }
+
+fn draw_columns(a: App, mut v: ui.View<Msg>, wide: f32) {
+    let floor = v.style(ui.Style { bg: .Some(rgb(paper(v, 0x202020))), clip_children: true })
+    let n = a.take.columns.len()
+    let fit = std.num.max((wide / COL_W).to_f64().to_u64(), 1)
+    let first = columns_from(n, a.take.slid, fit)
+    v.row("columns", ui.Box { h: .Fixed(a.take.tall), style: floor }) { mut v =>
+        for c in first..std.num.min(first + fit, n) {
+            let col = a.take.columns[c]
+            v.col_ix(c, ui.Box { w: .Fixed(COL_W - 1.0), h: .Fill }) { mut v =>
+                v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
+                    for i in 0..col.lines.len() {
+                        let x = col.lines[i]
+                        if x.id.is_empty() {
+                            let rule = v.style(ui.Style { bg: .Some(rgb(pen(v, 0x4a4a4a))) })
+                            v.row_ix(i, ui.Box { h: .Fixed(9.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => v.rect("r", ui.Box { h: .Fixed(1.0), style: rule }) }
+                            continue
+                        }
+                        let on = x.id == col.on
+                        let back = paper(v, if on { 0x454545 } else { 0x202020 })
+                        let last = on && c + 1 == n || on && x.id == a.take.here
+                        let bar = v.style(ui.Style { bg: .Some(rgb(0x4d647f)) })
+                        let ink = raw_style(mut v, 11.5, ui.FACE_REGULAR, if last { 0xffffff } else { pen_over(0xd0d0d0, 0x202020, back) })
+                        let mark = rgb(if last { 0xffffff } else { pen_over(0xa0a0a0, 0x202020, back) })
+                        v.stack_ix(i, ui.Box { h: .Fixed(COL_ROW), style: if last { bar } else if on { v.style(ui.Style { bg: .Some(rgb(back)) }) } else { v.style(ui.Style {}) } }) { mut v =>
+                            v.row("r", ui.Box { h: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
+                                if a.lab.icon(x.icon) is .Some(id) { v.image("i", ui.Size { w: 16.0, h: 16.0 }, id) } else { v.system_symbol("i", if x.icon == "disk" { "internaldrive.fill" } else { "house.fill" }, 16.0, 11.0, 1u8, .Color { color: mark }) }
+                                v.text_box("n", ui.tokens.fit(x.name, 21, .Right), .Fill, .Hug, ink)
+                                if x.icon == "folder" || x.icon == "disk" || x.icon == "home" { chevron(mut v, "more", 0.0, mark, .None) }
+                            }
+                            hit(mut v, x.name, 0.0, a.taking(), take_msg(.Folder { col: c, line: i }))
+                        }
+                    }
+                }
+            }
+            hairline_v(mut v, "line $c")
+        }
+        v.spacer("rest", .Fill, .Fill)
+        if n > fit {
+            v.col("slide", ui.Box { w: .Hug, h: .Fill, justify: .End, gap: 5.0, pad: ui.Insets.all(6.0) }) { mut v =>
+                arrow_button(mut v, "Earlier folders", true, first == 0, take_msg(.Slide { right: true }))
+                arrow_button(mut v, "Later folders", false, first + fit >= n, take_msg(.Slide { right: false }))
+            }
+        }
+    }
+}
+
+/// A small button with a chevron on it, to the left or to the right.
+fn arrow_button(mut v: ui.View<Msg>, label: str, left: bool, off: bool, msg: Msg) {
+    let m = if off { Metal { top: 0x3a3a3a, bottom: 0x353535, edge: 0x242424, light: 0.03 } } else { Metal { top: 0x505050, bottom: 0x404040, edge: 0x1c1c1c, light: 0.12 } }
+    let ink = rgb(pen_over(if off { 0x6c6c6c } else { 0xe2e2e2 }, midway(m.top, m.bottom), midway(metal(v, m.top), metal(v, m.bottom))))
+    let base = plate(mut v, 4.0, m.edge, m.edge, m.edge)
+    v.stack(label, ui.Box { w: .Fixed(22.0), h: .Fixed(21.0), style: base }) { mut v =>
+        skin(mut v, 4.0, 1.0, m)
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => chevron(mut v, "s", if left { 2.0 } else { 0.0 }, ink, .None) }
+        hit(mut v, label, 4.0, off, msg)
+    }
+}
+
+/// The line between the pictures and the columns, with a grip in its middle as Aperture's has.
+fn draw_col_grip(a: App, mut v: ui.View<Msg>) {
+    let bar = sloped(mut v, 0x303030, 0x2a2a2a)
+    let dark = v.style(ui.Style { bg: .Some(shade(0.5)) })
+    let light = v.style(ui.Style { bg: .Some(glint(v, 0.22)) })
+    v.stack("grip", ui.Box { h: .Fixed(8.0), style: bar }) { mut v =>
+        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v => for i in 0..2u64 { v.col_ix(i, ui.Box { w: .Fixed(20.0), h: .Fixed(2.0) }) { mut v => v.rect("d", ui.Box { h: .Fixed(1.0), style: dark }); v.rect("l", ui.Box { h: .Fixed(1.0), style: light }) } } }
+        v.rect("hit", ui.Box { h: .Fill })
+        v.on_drag(|e| if e.kind == .Cancel { .None } else { .Some(take_msg(.Tall { kind: e.kind, by: if e.kind == .Start { 0.0 } else { e.dy } })) })
+    }
+}
+
+// ------------------------------------------------------------------ Where it goes
+
+fn aim_row(mut v: ui.View<Msg>, key: str, label: str, body: |mut ui.View<Msg>| -> ()) {
+    let ink = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(pen(v, 0xb4b4b4))) })
+    v.row(key, ui.Box { h: .Fixed(24.0), align: .Center, gap: 8.0 }) { mut v =>
+        v.text_box("label", label, .Fixed(AIM_LABEL), .Hug, ink)
+        body(mut v)
+    }
+}
+
+fn draw_aim(a: App, mut v: ui.View<Msg>) {
+    let bg = fill(mut v, PANEL)
+    let t = a.take
+    let busy = a.taking()
+    let fresh = t.to == TO_NEW
+    let value = text_style(mut v, 11.5, ui.FACE_REGULAR, 0xd6d6d6)
+    v.col("aim", ui.Box { w: .Fixed(AIM_W), h: .Fill, style: bg }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(12.0, 12.0) }) { mut v =>
+            v.col("fields", ui.Box { gap: 5.0 }) { mut v =>
+                carved(mut v, "head", "Bloom library", .Fill, 12.0, ui.FACE_SEMIBOLD, .Left, 0xdedede)
+                v.spacer("s0", .Fill, .Fixed(2.0))
+                aim_row(mut v, "to", "Destination:") { mut v => menu_button(mut v, ui.tokens.fit(if fresh { "New project" } else if t.to == 0 { "No project" } else { a.lab.project_name(t.to) }, 21, .Right), false, if busy { Msg.Settle } else { take_msg(.Aim) }) }
+                if fresh && !t.split {
+                    aim_row(mut v, "name", "Project name:") { mut v => typing_box(a.lab, mut v, "field", TYPE_PROJECT, "Project name", t.name, "Untitled project", .Fill, 21.0) }
+                    if a.lab.group_at(t.within) is .Some(ix) { aim_row(mut v, "within", "In folder:") { mut v => v.text_box("t", ui.tokens.fit(a.lab.shelf.groups[ix].name, 24, .Right), .Fill, .Hug, value) } }
+                }
+                if fresh { v.row("split", ui.Box { pad: ui.Insets { left: AIM_LABEL + 8.0 } }) { mut v => check_line(mut v, "A project for each day", t.split, busy, take_msg(.Split)) } }
+                v.row("skip", ui.Box { pad: ui.Insets { left: AIM_LABEL + 8.0 } }) { mut v => check_line(mut v, "Skip duplicates", t.skip, busy, take_msg(.Skip)) }
+                aim_row(mut v, "store", "Store files:") { mut v => if t.from == FROM_MAC { menu_button(mut v, if t.refer { "Current location" } else { "In Bloom's folder" }, false, if busy { Msg.Settle } else { take_msg(.Store) }) } else { v.text_box("t", "In Bloom's folder", .Fill, .Hug, value) } }
+                if t.from == FROM_PHOTOS || (a.shots.any { s => !s.raw.is_empty() && !s.jpg.is_empty() }) {
+                    aim_row(mut v, "pairs", "Pairs:") { mut v => choices(mut v, "format", ["Both", "JPEG", "RAW"], match a.format { .Both => 0u64, .Jpeg => 1u64, .Raw => 2u64 }, AIM_W - 24.0 - AIM_LABEL - 8.0, |ix| Msg.PickFormat { ix }) }
+                }
+                if t.words_on {
+                    v.spacer("s1", .Fill, .Fixed(8.0))
+                    carved(mut v, "words head", "Caption and keywords", .Fill, 12.0, ui.FACE_SEMIBOLD, .Left, 0xdedede)
+                    aim_row(mut v, "say", "Caption:") { mut v => typing_box(a.lab, mut v, "field", TYPE_SAY, "Caption", t.caption, "For every photo", .Fill, 21.0) }
+                    aim_row(mut v, "words", "Keywords:") { mut v => typing_box(a.lab, mut v, "field", TYPE_WORDS, "Keywords", t.words, "Beach, Family", .Fill, 21.0) }
+                }
+                if t.about && t.at < a.shots.len() && a.instead().is_none() {
+                    let s = a.shots[t.at]
+                    v.spacer("s2", .Fill, .Fixed(8.0))
+                    carved(mut v, "about head", "File info", .Fill, 12.0, ui.FACE_SEMIBOLD, .Left, 0xdedede)
+                    let size = s.jpg_size + s.raw_size + s.movie_size
+                    let facts: Vec<(str, str)> = [
+                        ("Name:", if s.base.is_empty() { "" } else { ui.tokens.fit(s.file_name(), 25, .Middle) }), ("Kind:", if s.preview_file().is_empty() { "" } else { s.kind_label() })
+                        ("Taken:", if t.from == FROM_PHOTOS { if s.when > 0 { time_name(s.when) } else { "" } } else if t.info_for == s.id { t.taken.clone() } else { "" }), ("Size:", if s.w > 0 { "${s.w} × ${s.h}" } else { "" }), ("File size:", if size > 0 { megabytes(size) } else { "" })
+                    ]
+                    for (label, text) in facts { if !text.is_empty() { aim_fact(mut v, label, text) } }
+                    if t.info_for == s.id && !t.info.is_empty() { aim_fact(mut v, "Exposure:", std.text.replace(t.info, "    ", "  ")) }
+                    if s.saved { aim_fact(mut v, "Library:", "Already there") }
+                }
+            }
+        }
+        hairline_h(mut v, "foot line")
+        draw_take_act(a, mut v)
+    }
+}
+
+fn aim_fact(mut v: ui.View<Msg>, label: str, text: str) {
+    let left = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Right), color: .Some(rgb(pen(v, 0x8c8c8c))) })
+    let right = text_style(mut v, 11.0, ui.FACE_REGULAR, 0xc8c8c8)
+    v.row(label, ui.Box { h: .Fixed(17.0), align: .Center, gap: 8.0 }) { mut v => v.text_box("l", label, .Fixed(AIM_LABEL), .Hug, left); v.text_box("t", text, .Fill, .Hug, right) }
+}
+
+/// How far copying is, from 0 to 1, and how to put it.
+pub fn App.far(a: App) -> (str, f32) {
+    let (done, all, doing) = if a.take.fetching { (a.take.fetched, a.take.total, "Fetching from Photos") }
+        else if a.take.running { (a.lab.bringing.done, a.lab.bringing.total, "Copying") }
+        else { (a.jobs.len() - a.active_jobs(), a.jobs.len(), "Copying") }
+    let part = if all == 0 { 0.0f32 } else { done.to_f64().to_f32() / all.to_f64().to_f32() }
+    ("$doing ${std.num.min(done + 1, std.num.max(all, 1))} of $all", part)
+}
+
+/// What will happen, or what is happening, over the buttons that start and stop it.
+fn draw_take_act(a: App, mut v: ui.View<Msg>) {
+    let (head, rest) = a.promise()
+    let n = a.selected()
+    let busy = a.taking()
+    let strong = text_style(mut v, 12.0, ui.FACE_SEMIBOLD, 0xe2e2e2)
+    let soft = text_style(mut v, 11.5, ui.FACE_REGULAR, 0xb4b4b4)
+    let amber = text_style(mut v, 11.5, ui.FACE_MEDIUM, AMBER)
+    v.col("act", ui.Box { h: .Hug, gap: 3.0, pad: ui.Insets { left: 14.0, right: 14.0, top: 11.0, bottom: 12.0 } }) { mut v =>
+        if !a.problem.is_empty() { v.text("problem", a.problem, amber); v.spacer("sp", .Fill, .Fixed(3.0)) }
+        if busy {
+            let (doing, part) = a.far()
+            let wide = AIM_W - 28.0
+            let groove = v.style(ui.Style { radius: 3.0, gradient: ramp(sunken(v, 0x0c0c0c), sunken(v, 0x202020)), clip_children: true })
+            let bar = v.style(ui.Style { radius: 3.0, gradient: ramp(0xe0694a, 0xb2391e) })
+            v.text_box("head", doing, .Fill, .Hug, strong)
+            v.spacer("g", .Fill, .Fixed(3.0))
+            v.row("bar", ui.Box { w: .Fixed(wide), h: .Fixed(6.0), style: groove }) { mut v => v.rect("b", ui.Box { w: .Fixed(std.num.max(wide * part, 1.0f32)), h: .Fill, style: bar }) }
+        } else {
+            v.text_box("head", head, .Fill, .Hug, strong)
+            v.text("rest", if rest.is_empty() { " " } else { rest }, soft)
+        }
+        v.spacer("s", .Fill, .Fixed(7.0))
+        v.row("go", ui.Box { h: .Fixed(30.0), align: .Center, justify: .End, gap: 8.0 }) { mut v =>
+            small_button(mut v, if busy { "Stop" } else { "Cancel" }, false, if busy { Msg.Cancel } else { Msg.Dialog { open: false } })
+            main_button(mut v, "Import checked", n == 0 || busy, Msg.Import)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ The page
+
+/// Import in place of the photos. The library stays on the left, to choose where they go.
+fn draw_take(a: App, mut v: ui.View<Msg>) {
+    let l = a.lab
+    let busy = a.taking()
+    let instead = a.instead()
+    let browsing = instead.is_none()
+    if l.naming {
+        v.key(.Enter, ui.Mods {}, lab_msg(LabMsg.Named))
+        v.key(.Escape, ui.Mods {}, lab_msg(LabMsg.Named))
+    } else {
+        v.key(.Escape, ui.Mods {}, if a.take.view == 2 && browsing { take_msg(.View { ix: 0 }) } else { Msg.Dialog { open: false } })
+        if a.selected() > 0 && !busy { v.key(.Enter, ui.Mods {}, Msg.Import) }
+        let ways: Vec<(ui.KeyIn, i64)> = [(ui.KeyIn.Left, -1), (ui.KeyIn.Right, 1)]
+        for (key, by) in ways { v.key(key, ui.Mods {}, take_msg(.Step { by })) }
+        v.key(.Char { ch: ' ' }, ui.Mods {}, take_msg(.CheckHere))
+        v.key(.Char { ch: 'a' }, ui.Mods { cmd: true }, take_msg(.All { on: true }))
+        v.key(.Char { ch: 'g' }, ui.Mods {}, take_msg(.View { ix: 0 }))
+        v.key(.Char { ch: 'l' }, ui.Mods {}, take_msg(.View { ix: 1 }))
+        v.key(.Char { ch: 'v' }, ui.Mods {}, take_msg(.View { ix: 2 }))
+    }
+    draw_grips(l, mut v)
+    lab_bar(l, mut v, .None)
+    let side = l.side_w()
+    let wide = v.vp().w - side - 1.0
+    let middle = wide - AIM_W - 1.0
+    let columns = a.take.from != FROM_CAMERA && a.take.from != FROM_CARD && !(a.take.from == FROM_PHOTOS && a.take.allowed != 1)
+    v.row("lab", ui.Box { h: .Fill }) { mut v =>
+        let panel = fill(mut v, PANEL)
+        v.col("films", ui.Box { w: .Fixed(side), h: .Fill, style: panel }) { mut v =>
+            draw_sources(a, mut v)
+            hairline_h(mut v, "pane line")
+            draw_homes(a, mut v)
+        }
+        hairline_v(mut v, "e1")
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let bar = sloped(mut v, 0x434343, 0x303030)
+            v.row("top", ui.Box { h: .Fixed(STATUS_H), align: .Center, gap: 7.0, pad: ui.Insets.xy(10.0, 0.0), style: bar }) { mut v =>
+                v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
+                    small_button(mut v, "Check all", !browsing || busy, take_msg(.All { on: true }))
+                    small_button(mut v, "Uncheck all", a.selected() == 0 || busy, take_msg(.All { on: false }))
+                }
+                let title = if a.take.from == FROM_CAMERA { a.model.clone() } else if a.take.from == FROM_CARD { std.path.file_name(a.take.card) ?? "" } else { a.take.title.clone() }
+                carved(mut v, "title", ui.tokens.fit(title, 34, .Middle), .Hug, 12.0, ui.FACE_SEMIBOLD, .Center, 0xdedede)
+                v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 7.0 }) { mut v => menu_button(mut v, "Import settings", false, take_msg(.More)) }
+            }
+            hairline_h(mut v, "m1")
+            v.row("body", ui.Box { h: .Fill }) { mut v =>
+                v.col("browser", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    let bed_bg = fill(mut v, VIEWER)
+                    if instead is .Some((symbol, head, more)) { v.col("view", ui.Box { h: .Fill, style: bed_bg }) { mut v => draw_instead(a, mut v, symbol, head, more) } }
+                    else if a.take.view == 2 { v.col("view", ui.Box { h: .Fill, style: bed_bg }) { mut v => draw_take_one(a, mut v, middle, v.vp().h - TOOLBAR_H - STATUS_H - 36.0 - (if columns { a.take.tall + 8.0 } else { 0.0 })) } }
+                    else { v.scroll("grid", ui.Box { h: .Fill, pad: if a.take.view == 1 { ui.Insets.xy(8.0, 8.0) } else { ui.Insets.xy(20.0, 18.0) }, style: bed_bg }) { mut v => if a.take.view == 1 { draw_take_list(a, mut v, middle) } else { draw_take_grid(a, mut v, middle) } } }
+                    hairline_h(mut v, "m2")
+                    draw_take_foot(a, mut v, browsing)
+                    if columns { draw_col_grip(a, mut v); hairline_h(mut v, "m3"); draw_columns(a, mut v, middle) }
+                }
+                hairline_v(mut v, "m4")
+                draw_aim(a, mut v)
+            }
+        }
+    }
+}

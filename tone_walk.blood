@@ -4,7 +4,7 @@ namespace bloom
 
 fn tone_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost } { let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-tone-shots/$name.png") }) }
 
-pub fn walk_tone(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_tone(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-tone-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     settle(mut r, mut a, mut pixels)
@@ -75,8 +75,8 @@ pub fn walk_tone(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels:
         let (phase, model) = (a.phase, a.model)
         a.phase = .Ready
         a.model = "RICOH GR IV HDF"
-        for i in 0..9u64 { a.shots.push(Shot { base: "R000000$i", storage: "in", dir: "100RICOH", jpg: "R000000$i.JPG", raw: "R000000$i.DNG", selected: i < 2, saved: i == 4 }); a.thumbs.push(Thumb { path: "", image: a.lab.photos[i].tile.image, state: .Shown, shape: a.lab.shape_of(i) }) }
         a.on(Msg.Dialog { open: true })
+        for i in 0..9u64 { a.shots.push(Shot { base: "R000000$i", storage: "in", dir: "100RICOH", jpg: "R000000$i.JPG", raw: "R000000$i.DNG", selected: i < 2, saved: i == 4 }); a.thumbs.push(Thumb { path: "", image: a.lab.photos[i].tile.image, state: .Shown, shape: a.lab.shape_of(i) }) }
         for _ in 0..12u64 { let _ = turn(mut r, mut a, false) }
         tone_shot(mut r, "$name-import-ready")
         a.shots.clear()

@@ -42,13 +42,20 @@ appear by themselves. The map comes from Apple; the photos stay on your Mac.
 <tr><td><b>Zoom.</b> Down to the pixel, with a small map of the photo to steer by.</td><td><b>Loupe in Compare.</b> Check the detail without leaving the pair.</td></tr>
 </table>
 
+## Bring photos in from anywhere
+
+The camera, a memory card, the Photos app or any folder, straight into a project. Photos you already have are left out.
+
+<img src="docs/images/import.jpg" alt="Choosing photos from a folder, with the sources on the left and the new project's name on the right">
+
 ## Getting started
 
 Needs macOS 15 or later, and [Blood](https://blood-lang.org) to build it.
 
     ./build.sh --install     # builds "Bloom.app" and copies it to /Applications
 
-Plug the camera in over USB-C and Import opens by itself. Or drag photos in from the Finder. Press `?` for every
+Plug the camera in over USB-C and Import opens by itself. Import also takes photos from the Photos app, memory
+cards and folders, or drag them in from the Finder. Press `?` for every
 keyboard shortcut.
 
 ## Cameras

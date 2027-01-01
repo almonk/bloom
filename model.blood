@@ -15,6 +15,10 @@ pub struct Shot {
     movie_size: u64 = 0
     selected: bool = false
     saved: bool = false
+    id: str = "" // the file's path, or what the Photos app calls it; empty on a camera
+    when: i64 = 0
+    w: u64 = 0
+    h: u64 = 0
 }
 
 @derive(Copy, Eq)

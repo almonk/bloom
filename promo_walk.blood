@@ -2,7 +2,7 @@
 /// show people. They go to /tmp/gr-promo-shots.
 namespace bloom
 
-fn promo_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn promo_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     if !a.lab.loupe.open { Hand.mouse(0, a.lab.win_w - 2.0, TOOLBAR_H + 3.0) } // out of the way, so nothing is lit up
     settle(mut r, mut a, mut pixels)
     run_for(mut r, mut a, mut pixels, 900)
@@ -11,7 +11,7 @@ fn promo_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Ve
 }
 
 /// Shows one photo of a place in the viewer.
-fn promo_open(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, group: u64, name: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn promo_open(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, group: u64, name: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     a.on(lib_msg(.Source { filter: if group == 0 { ALL } else { GROUP }, group }))
     let at = a.lab.photo_at("/tmp/gr-shelf-roll/$name.jpg") ?? NOWHERE
     wrong(at != NOWHERE, "$name isn't there")
@@ -20,7 +20,7 @@ fn promo_open(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Ve
     settle(mut r, mut a, mut pixels)
 }
 
-pub fn walk_promo(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_promo(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-promo-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     Cam.test_resize(1240, 740)

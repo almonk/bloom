@@ -106,7 +106,7 @@ fn help_key(mut v: ui.View<Msg>) {
 }
 
 /// GR_LABTEST=shortcuts opens the panel over the Lab, the grid and Import at two sizes, and saves pictures in /tmp/gr-keys-shots.
-pub fn walk_shortcuts(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_shortcuts(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-keys-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     run_for(mut r, mut a, mut pixels, 2500)
@@ -146,7 +146,7 @@ pub fn walk_shortcuts(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pi
     a.quit = true
 }
 
-fn run_for(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, ms: u64) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn run_for(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, ms: u64) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let from = Hand.us()
     while Hand.us() - from < ms * 1000 {
         let _ = turn(mut r, mut a, false)

@@ -3,7 +3,7 @@
 namespace bloom
 
 /// The very next picture of the window, before anything more is developed.
-fn nav_now(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, name: str) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn nav_now(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, name: str) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     for _ in 0..5 {
         r.invalidate(ui.app.MAIN)
         let _ = turn(mut r, mut a, false)
@@ -27,7 +27,7 @@ fn Lab.map_foot(l: Lab, off: f32) -> (f32, f32) {
     (l.viewer_x() + vw - NAV_EDGE - wide / 2.0 + off, TOOLBAR_H + NAV_EDGE + high - NAV_FOOT / 2.0)
 }
 
-pub fn walk_nav(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_nav(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-nav-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     run_for(mut r, mut a, mut pixels, 1200)

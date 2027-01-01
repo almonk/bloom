@@ -17,7 +17,7 @@ fn bar_of(mut r: ui.app.Runner<ui.app.Main, Msg>, title: str) -> ui.Rect {
 fn film_top(mut r: ui.app.Runner<ui.app.Main, Msg>) -> f32 { bar_of(mut r, "Lens and light").y }
 
 /// Clicks a section's bar, as a hand would.
-fn click_bar(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, title: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn click_bar(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, title: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let b = bar_of(mut r, title)
     let (x, y) = (b.x + 60.0, b.y + b.h / 2.0)
     Hand.mouse(0, x, y)
@@ -27,7 +27,7 @@ fn click_bar(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec
     Hand.mouse(4, x, y)
 }
 
-pub fn walk_fold(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_fold(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-fold-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     a.on(lab_msg(LabMsg.Film { ix: 1 }))

@@ -4,7 +4,7 @@ namespace bloom
 
 fn table_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost } { let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-table-shots/$name.png") }) }
 
-fn pull(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, x0: f32, y0: f32, x1: f32, y1: f32, stay: bool) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn pull(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, x0: f32, y0: f32, x1: f32, y1: f32, stay: bool) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     Hand.mouse(2, x0, y0)
     run_for(mut r, mut a, mut pixels, 60)
     for i in 1..13u64 { let k = i.to_f64().to_f32() / 12.0; Hand.mouse(3, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); run_for(mut r, mut a, mut pixels, 20) }
@@ -23,7 +23,7 @@ fn Lab.middle_of(l: Lab, k: u64) -> (f32, f32) {
 }
 fn Lab.lay_count(l: Lab) -> u64 { if l.table_group() is .Some(g) { l.shelf.groups[g].lays.len() } else { 0 } }
 
-pub fn walk_table(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_table(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-table-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     run_for(mut r, mut a, mut pixels, 1200)

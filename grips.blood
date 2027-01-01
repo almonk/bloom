@@ -9,6 +9,7 @@ const GRIP_REACH: f32 = 4.0
 
 /// Where the edge is now: how far across the window, or down it. None when there is no such edge on screen.
 pub fn Lab.edge_at(l: Lab, edge: Grip) -> Option<f32> {
+    if l.veiled { return if edge == .Side { .Some(l.side_w()) } else { .None } }
     if !l.problem.is_empty() || l.files.is_empty() { return .None }
     match edge {
         .Side => if l.viewer_x() > 0.0 { .Some(l.viewer_x() - 1.0) } else { .None }

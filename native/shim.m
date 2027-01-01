@@ -306,6 +306,7 @@ static BOOL looks_right(NSURL *file, NSString *name) {
     return YES;
 }
 
+static BOOL known_maker(unsigned vendor);
 @interface GRUsb : NSObject <ICDeviceBrowserDelegate, ICCameraDeviceDelegate, ICCameraDeviceDownloadDelegate>
 @end
 @implementation GRUsb {
@@ -324,11 +325,13 @@ static BOOL looks_right(NSURL *file, NSString *name) {
     [browser start];
 }
 - (void)deviceBrowser:(ICDeviceBrowser *)b didAddDevice:(ICDevice *)d moreComing:(BOOL)more {
-    if (cam || (d.usbVendorID != 0x25fb && d.usbVendorID != 0x04cb) || ![d isKindOfClass:ICCameraDevice.class]) return; // Ricoh Imaging / Fujifilm
+    if (cam || !known_maker(d.usbVendorID) || ![d isKindOfClass:ICCameraDevice.class]) return;
     NSLog(@"gr: usb camera %@", d.name);
     cam = (ICCameraDevice *)d;
     cam.delegate = self;
-    [ble set:@"model" to:d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR")];
+    NSString *name = d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR");
+    if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306 && ![name containsString:@"X-T50"]) name = @"FUJIFILM X-T50";
+    [ble set:@"model" to:name];
     state = USB_OPENING;
     [cam requestOpenSession];
 }
@@ -482,6 +485,18 @@ static uint16_t u16(NSData *d, NSUInteger at) { uint16_t v = 0; if (at + 2 <= d.
 static GRUsb *usb;
 static BOOL use_usb;
 
+// Whether a maker is one of those in resources/cameras.json, where each camera has its name and icon.
+static BOOL known_maker(unsigned vendor) {
+    static NSMutableSet *all;
+    if (!all) {
+        all = [NSMutableSet new];
+        NSData *d = [NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"cameras" withExtension:@"json"]];
+        NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        for (NSDictionary *c in j[@"cameras"]) if ([c[@"vendor"] length]) [all addObject:@(strtoul([c[@"vendor"] UTF8String], NULL, 16))];
+    }
+    return [all containsObject:@(vendor)];
+}
+
 // ---------------------------------------------------------------- C API
 int32_t gr_usb_state(void) { return usb->state; }
 void gr_use_usb(int32_t on) { use_usb = on != 0; }
@@ -541,7 +556,7 @@ void gr_test_resize(uint32_t w, uint32_t h) { // the same path as dragging the w
     [win setFrame:f display:YES];
 }
 int32_t gr_is_sizetest(void) { return getenv("GR_SIZETEST") != NULL; }
-int32_t gr_is_labtest(void) { const char *t = getenv("GR_LABTEST"); return !t ? 0 : !strcmp(t, "library") ? 2 : !strcmp(t, "film") ? 3 : !strcmp(t, "sheets") ? 4 : !strcmp(t, "loupe") ? 5 : !strcmp(t, "shortcuts") ? 6 : !strcmp(t, "shelf") ? 7 : !strcmp(t, "table") ? 8 : !strcmp(t, "nav") ? 9 : !strcmp(t, "window") ? 10 : !strcmp(t, "tone") ? 11 : !strcmp(t, "files") ? 12 : !strcmp(t, "flight") ? 13 : !strcmp(t, "glass") ? 14 : !strcmp(t, "promo") ? 15 : !strcmp(t, "fold") ? 16 : !strcmp(t, "places") ? 17 : 1; }
+int32_t gr_is_labtest(void) { const char *t = getenv("GR_LABTEST"); return !t ? 0 : !strcmp(t, "library") ? 2 : !strcmp(t, "film") ? 3 : !strcmp(t, "sheets") ? 4 : !strcmp(t, "loupe") ? 5 : !strcmp(t, "shortcuts") ? 6 : !strcmp(t, "shelf") ? 7 : !strcmp(t, "table") ? 8 : !strcmp(t, "nav") ? 9 : !strcmp(t, "window") ? 10 : !strcmp(t, "tone") ? 11 : !strcmp(t, "files") ? 12 : !strcmp(t, "flight") ? 13 : !strcmp(t, "glass") ? 14 : !strcmp(t, "promo") ? 15 : !strcmp(t, "fold") ? 16 : !strcmp(t, "places") ? 17 : !strcmp(t, "import") ? 18 : 1; }
 void gr_log(const uint8_t *p, size_t n) { NSLog(@"gr: %@", str(p, n)); }
 
 void gr_ble_start(void) {
@@ -680,6 +695,12 @@ uint32_t gr_http_get(const uint8_t *p, size_t pn, const uint8_t *d, size_t dn, i
     [t resume];
     return slot;
 }
+uint32_t gr_slot(void) { // a request someone else answers
+    uint32_t slot = next_req++ % MAX_REQ;
+    reqs[slot].state = 0; reqs[slot].got = 0; reqs[slot].usb = NO;
+    return slot;
+}
+void gr_slot_end(uint32_t slot, int32_t ok) { reqs[slot % MAX_REQ].state = ok ? 1 : -1; }
 int32_t gr_http_state(uint32_t h) { return reqs[h % MAX_REQ].state; }
 uint64_t gr_http_got(uint32_t h) { return (uint64_t)reqs[h % MAX_REQ].got; }
 

@@ -78,7 +78,7 @@ uint64_t lab_drop_at(void) { return fell; }
 uint64_t lab_drop_take(uint8_t *out, size_t cap) { @synchronized(lock) { uint64_t n = give(waiting, out, cap); waiting = nil; return n; } }
 
 // ---------------------------------------------------------------- Copying
-static _Atomic int working; static _Atomic uint64_t copied; static NSString *result, *trouble;
+static _Atomic int working, enough; static _Atomic uint64_t copied; static NSString *result, *trouble;
 
 static BOOL same(NSFileManager *fm, NSString *a, NSString *b) {
     NSDictionary *x = [fm attributesOfItemAtPath:a error:nil], *y = [fm attributesOfItemAtPath:b error:nil];
@@ -89,7 +89,7 @@ static BOOL same(NSFileManager *fm, NSString *a, NSString *b) {
 void lab_bring(const uint8_t *f, size_t fn, const uint8_t *k, size_t kn, const uint8_t *t, size_t tn) {
     NSArray *files = split(str(f, fn)), *known = split(str(k, kn)); NSString *dir = str(t, tn);
     NSString *lent; @synchronized(lock) { lent = borrowed; borrowed = nil; result = nil; trouble = nil; }
-    working = 1; copied = 0;
+    working = 1; copied = 0; enough = 0;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ @autoreleasepool {
         NSFileManager *fm = [NSFileManager new];
         NSMutableArray *out = [NSMutableArray new];
@@ -101,6 +101,7 @@ void lab_bring(const uint8_t *f, size_t fn, const uint8_t *k, size_t kn, const u
         NSMutableOrderedSet *shots = [NSMutableOrderedSet new]; NSMutableDictionary<NSString *, NSMutableArray *> *of = [NSMutableDictionary new];
         for (NSString *p in files) { NSString *s = p.stringByDeletingPathExtension.lowercaseString; [shots addObject:s]; if (!of[s]) of[s] = [NSMutableArray new]; [of[s] addObject:p]; }
         for (NSString *s in shots) {
+            if (enough) break;
             NSMutableArray *todo = [NSMutableArray new];
             for (NSString *p in of[s]) {
                 NSString *found = nil;
@@ -128,10 +129,11 @@ void lab_bring(const uint8_t *f, size_t fn, const uint8_t *k, size_t kn, const u
             }
         }
         if (lent) [fm removeItemAtPath:lent error:nil];
-        @synchronized(lock) { result = [out componentsJoinedByString:SEP]; }
+        @synchronized(lock) { result = out.count ? [out componentsJoinedByString:SEP] : SEP; } // stopped before the first
         working = 0;
     } });
 }
+void lab_bring_stop(void) { enough = 1; } // what is being copied is finished first
 uint64_t lab_bring_done(void) { return copied; }
 uint64_t lab_bring_size(void) { if (working) return 0; @synchronized(lock) { return [result lengthOfBytesUsingEncoding:NSUTF8StringEncoding]; } }
 uint64_t lab_bring_take(uint8_t *out, size_t cap) { @synchronized(lock) { uint64_t n = give(result, out, cap); result = nil; return n; } }

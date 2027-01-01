@@ -1,0 +1,142 @@
+/// GR_LABTEST=import imports from a folder, a card and the Photos app over the shelf's roll. tools/vm_run.sh makes the folder and the card.
+/// What is in the Photos app is this Mac's own, so that part is for a test Mac: allow it when macOS asks. Pictures go to /tmp/gr-import-shots.
+namespace bloom
+
+fn import_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost } { let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-import-shots/$name.png") }) }
+
+fn place_of(mut r: ui.app.Runner<ui.app.Main, Msg>, id: ui.Id) -> ui.Rect {
+    let at = ui.Rect { x: 0.0, y: -1.0, w: 0.0, h: 0.0 }
+    if r.find_slot(ui.app.MAIN) is .Some(ix) { if r.take_slot(ix) is .Some(slot) { if slot.session.scene.rect_of(id) is .Some(b) { at = b }; r.restore_slot(ix, move slot) } }
+    at
+}
+
+/// Clicks the middle of something, as a hand would.
+fn click_on(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, id: ui.Id) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    let b = place_of(mut r, id)
+    wrong(b.w > 0.0, "nothing to click on")
+    let (x, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0)
+    for kind in [0i32, 2, 4] { Hand.mouse(kind, x, y); run_for(mut r, mut a, mut pixels, 50) }
+}
+
+/// Until the previews are in, and whatever is being copied is.
+fn take_rest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    for _ in 0..150 {
+        run_for(mut r, mut a, mut pixels, 100)
+        if !a.take.waiting && !a.taking() && !(a.thumbs.any { t => t.state != .Shown && t.state != .Failed }) && a.take.big.state != .Loading { break }
+    }
+    run_for(mut r, mut a, mut pixels, 300)
+}
+
+fn open_named(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    let col = a.take.columns.len()
+    for c in 0..col { if (a.take.columns[c].lines.find_index { x => x.name == name }) is .Some(line) { a.on(take_msg(.Folder { col: c, line })); take_rest(mut r, mut a, mut pixels); return } }
+    wrong(false, "there is no $name to open")
+}
+
+pub fn walk_import(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    std.sys.Fs.make_dir_all("/tmp/gr-import-shots") ?? ()
+    let lab = ui.key("window").child("root").child("lab")
+    let body = lab.child("main").child("body")
+    a.on(Msg.Dialog { open: false })
+    settle(mut r, mut a, mut pixels)
+    let had = a.lab.files.len()
+    Hand.press("i", 34 + 256)
+    run_for(mut r, mut a, mut pixels, 200)
+    if !a.importing { a.on(Msg.Dialog { open: true }) }
+    take_rest(mut r, mut a, mut pixels)
+    wrong(a.take.columns.len() == 2 && a.take.title == "Pictures", "it opened on ${a.take.title}")
+    import_shot(mut r, "01-opened")
+    open_named(mut r, mut a, mut pixels, "Spring trip")
+    let n = a.shots.len()
+    wrong(n > 3 && a.selected() == n && a.take.name == "Spring trip", "the folder has $n photos, ${a.selected()} checked, for ${a.take.name}")
+    wrong(!(a.thumbs.any { t => t.state == .Failed }), "a preview failed")
+    import_shot(mut r, "02-folder")
+    Cam.test_resize(1240, 740) // as the other pictures for the README are
+    run_for(mut r, mut a, mut pixels, 700)
+    import_shot(mut r, "import")
+    Cam.test_resize(1360, 880)
+    run_for(mut r, mut a, mut pixels, 700)
+    // The box of the first, by hand.
+    click_on(mut r, mut a, mut pixels, body.child("browser").child("grid").child("rows").index(0).index(0).child("cap"))
+    wrong(a.selected() == n - 1, "a click on the box left ${a.selected()} of $n")
+    for (name, view) in [("03-list", 1u64), ("04-one", 2)] { a.on(take_msg(.View { ix: view })); run_for(mut r, mut a, mut pixels, 300); take_rest(mut r, mut a, mut pixels); import_shot(mut r, name) }
+    wrong(a.take.big.state == .Shown, "the large picture didn't come")
+    a.on(take_msg(.View { ix: 0 }))
+    a.take.words_on = true
+    a.take.words = "Trip"
+    a.take.name = "Wyoming"
+    run_for(mut r, mut a, mut pixels, 300)
+    import_shot(mut r, "05-words")
+    // The source pane, with a card in it.
+    if a.take.cards.is_empty() { Cam.log("skipped: no card") } else {
+        click_on(mut r, mut a, mut pixels, lab.child("films").child("pane").index(2))
+        take_rest(mut r, mut a, mut pixels)
+        wrong(a.take.from == FROM_CARD && a.shots.len() > 1, "the card has ${a.shots.len()} photos")
+        import_shot(mut r, "06-card")
+        a.on(take_msg(.From { kind: FROM_MAC, card: "" }))
+        take_rest(mut r, mut a, mut pixels)
+        open_named(mut r, mut a, mut pixels, "Spring trip")
+        a.on(take_msg(.Check { at: 0, to: false }))
+        a.take.name = "Wyoming"
+    }
+    click_on(mut r, mut a, mut pixels, body.child("aim").child("act").child("go").child("go"))
+    take_rest(mut r, mut a, mut pixels)
+    settle(mut r, mut a, mut pixels)
+    wrong(!a.importing && a.lab.files.len() == had + n - 1 && a.lab.marked() == n - 1, "importing ${n - 1} made ${a.lab.files.len() - had}, ${a.lab.marked()} selected: ${a.note} ${a.problem}")
+    import_shot(mut r, "07-imported")
+    a.on(Msg.Dialog { open: true })
+    take_rest(mut r, mut a, mut pixels)
+    open_named(mut r, mut a, mut pixels, "Spring trip")
+    wrong(a.selected() == 1, "${a.selected()} are checked the second time")
+    import_shot(mut r, "08-again")
+    Cam.test_resize(1040, 680)
+    run_for(mut r, mut a, mut pixels, 700)
+    import_shot(mut r, "09-small")
+    Cam.test_resize(1360, 880)
+    a.on(take_msg(.From { kind: FROM_PHOTOS, card: "" }))
+    run_for(mut r, mut a, mut pixels, 500)
+    if a.take.allowed != 1 {
+        import_shot(mut r, "10-ask")
+        a.on(take_msg(.Ask))
+        for _ in 0..300 { if a.take.allowed == 1 { break }; run_for(mut r, mut a, mut pixels, 100) }
+    }
+    if a.take.allowed != 1 { Cam.log("skipped: Photos wasn't allowed"); Cam.log("import: finished"); a.quit = true; return }
+    take_rest(mut r, mut a, mut pixels)
+    import_shot(mut r, "11-photos")
+    let there = a.shots.len()
+    if there == 0 { Cam.log("skipped: nothing in Photos") } else {
+        wrong(a.selected() == 0, "All photos started with ${a.selected()} checked")
+        if (a.take.columns[0].lines.any { x => x.name == "Spring trip" }) {
+            open_named(mut r, mut a, mut pixels, "Spring trip")
+            wrong(a.shots.len() > 0 && a.selected() == a.shots.len() && a.take.name == "Spring trip" && !a.shots[0].base.is_empty(), "the album has ${a.shots.len()} photos, ${a.selected()} checked")
+            import_shot(mut r, "11-album")
+            a.on(take_msg(.All { on: false }))
+        }
+        for at in 0..std.num.min(there, 2) { a.on(take_msg(.Check { at, to: false })) }
+        let many = a.selected()
+        let before = a.lab.files.len()
+        a.on(Msg.Import)
+        import_shot(mut r, "12-fetching")
+        take_rest(mut r, mut a, mut pixels)
+        settle(mut r, mut a, mut pixels)
+        wrong(a.lab.files.len() == before + many && !a.importing, "$many from Photos made ${a.lab.files.len() - before}: ${a.note} ${a.problem}")
+        import_shot(mut r, "13-from-photos")
+        a.on(Msg.Dialog { open: true })
+        take_rest(mut r, mut a, mut pixels)
+        wrong(a.shots[0].saved, "a photo from Photos isn't known again")
+        import_shot(mut r, "14-known")
+    }
+    // Each camera Bloom knows, as if it had just been plugged in.
+    a.on(take_msg(.From { kind: FROM_MAC, card: "" }))
+    take_rest(mut r, mut a, mut pixels)
+    for c in a.lab.cameras.clone() {
+        a.phase = .Reading
+        a.model = c.name.clone()
+        a.take.from = FROM_CAMERA
+        r.invalidate(ui.app.MAIN)
+        run_for(mut r, mut a, mut pixels, 120)
+        import_shot(mut r, "20-${c.icon}")
+    }
+    Cam.log("import: finished")
+    a.quit = true
+}

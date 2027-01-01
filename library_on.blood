@@ -179,6 +179,7 @@ pub fn Lab.typed(mut l: Lab, text: str) {
         }
         5 => { if l.group_at(l.group) is .Some(ix) { l.shelf.groups[ix].query.text = text.clone(); l.unsaved = true; l.relist() } }
         6 => l.world.text = text.clone()
+        7 | 8 | 9 => {}
         _ => l.rename(text)
     }
 }
@@ -532,6 +533,7 @@ pub fn Lab.lib(mut l: Lab, m: LibMsg) needs { Dark, std.sys.Fs } {
         }
         .WordDrop { ix } => { if ix < l.vocab.len() { let _ = try l.vocab.remove(ix); l.unsaved = true } }
         .Type { what } => {
+            if what >= TYPE_PROJECT { l.type_into(what); return }
             l.make_room()
             if what == TYPE_SEARCH && (l.filter == PROJECTS || l.photos.is_empty()) && !l.filtering() { l.lib(.Source { filter: ALL, group: 0 }) }
             if what == TYPE_SEARCH && l.bare { l.bare = false; l.show_focus(); l.main_dirty = true; l.resized = SETTLE }
@@ -668,18 +670,6 @@ fn Lab.pump_pictures(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool
     changed
 }
 
-/// Which project new photos go into, offered before an import.
-pub fn Lab.pick_project(mut l: Lab, now: u64) -> u64 needs { Dark, std.sys.Fs } {
-    let text = if now == 0 { "*No project" } else { "No project" }
-    let ids: Vec<u64> = [0]
-    text.push("\n-\nNew project named by day")
-    ids.push(0)
-    ids.push(BY_DAY)
-    if now == BY_DAY { text = std.text.replace(text, "\nNew", "\n*New") }
-    for g in l.shelf.groups { if g.kind == PROJECT { if ids.len() == 3 { text.push("\n-"); ids.push(0) }; let name = plain_name(g.name); text.push(if g.id == now { "\n*$name" } else { "\n$name" }); ids.push(g.id) } }
-    let at = Dark.menu(text)
-    if at < 0 || at.to_u64() >= ids.len() { now } else { ids[at.to_u64()] }
-}
 const BY_DAY: u64 = 999999999
 
 pub fn Lab.project_name(l: Lab, id: u64) -> str { if id == BY_DAY { "day projects" } else if l.group_at(id) is .Some(ix) { l.shelf.groups[ix].name.clone() } else { "no project" } }

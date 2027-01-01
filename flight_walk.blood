@@ -5,7 +5,7 @@ namespace bloom
 fn flight_shot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost } { let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-flight-shots/$name.png") }) }
 
 /// One flight at full speed, timed; nothing else runs meanwhile.
-fn time_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn time_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let from = Hand.us()
     let last = from
     let worst: u64 = 0
@@ -25,7 +25,7 @@ fn time_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: V
 }
 
 /// One flight stopped at a few moments to look at it.
-fn film(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn film(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     for _ in 0..4u64 { let _ = turn(mut r, mut a, false); after_turn(mut r, mut a, mut pixels) }
     for ms in [0u64, 60, 120, 200, 320] {
         a.lab.fly.began = Hand.us() - ms * 1000
@@ -39,7 +39,7 @@ fn film(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>,
     flight_shot(mut r, "$name-done")
 }
 
-pub fn walk_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-flight-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     a.lab.calm = false

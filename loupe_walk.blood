@@ -23,7 +23,7 @@ fn shoot(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHos
 }
 
 /// Runs the loop until the lens settles, and says how long the soft and sharp pictures took.
-fn settle_loupe(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn settle_loupe(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let t = Watch { from: Hand.us() }
     let calm: u64 = 0
     while calm < 8 && Hand.us() - t.from < 12000000 {
@@ -39,7 +39,7 @@ fn settle_loupe(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: 
     if t.sharp == 0 && a.lab.loupe.open { Cam.log("failed: $what never became sharp") }
 }
 
-fn glide(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str, x0: f32, y0: f32, x1: f32, y1: f32) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn glide(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, what: str, x0: f32, y0: f32, x1: f32, y1: f32) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let _ = Hand.cost()
     let worst: u64 = 0
     let from = Hand.us()
@@ -62,7 +62,7 @@ fn glide(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>
 }
 
 /// How long the main picture takes to follow a click.
-fn time_main(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, at: u64, what: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn time_main(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, at: u64, what: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     let from = Hand.us()
     let close_up = a.lab.loupe.busy
     a.on(lab_msg(LabMsg.Click { at, cmd: false, shift: false }))
@@ -74,7 +74,7 @@ fn time_main(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec
     Cam.log("loupe: main picture after a click, $what: $ms ms (close-up under way: $close_up)")
 }
 
-pub fn walk_loupe(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_loupe(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-loupe-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     a.on(lab_msg(LabMsg.MarkAll))

@@ -10,9 +10,9 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["gr_*", "lab_*"]
         macos: Link {
-            c_sources: ["native/shim.m", "native/lab.m", "native/sheet.m", "native/loupe.m", "native/library.m", "native/window.m", "native/drop.m", "native/places.m"]
+            c_sources: ["native/shim.m", "native/lab.m", "native/sheet.m", "native/loupe.m", "native/library.m", "native/window.m", "native/drop.m", "native/places.m", "native/take.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["Accelerate", "AppKit", "CoreBluetooth", "CoreLocation", "CoreWLAN", "ImageIO", "CoreGraphics", "ImageCaptureCore", "Metal", "QuartzCore", "MetalPerformanceShaders", "CoreImage", "MapKit"]
+            frameworks: ["Accelerate", "AppKit", "CoreBluetooth", "CoreLocation", "CoreWLAN", "ImageIO", "CoreGraphics", "ImageCaptureCore", "Metal", "QuartzCore", "MetalPerformanceShaders", "CoreImage", "MapKit", "Photos", "DiskArbitration", "UniformTypeIdentifiers"]
         }
     } }
 }

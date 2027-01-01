@@ -101,6 +101,9 @@ pub fn Lab.field_id(l: Lab) -> ui.Id {
         3 => root.child("hud").child("over").child("at").child("panel").child("body").child("word")
         4 => root.child("lab").child("films").child("about").child("list").child("Caption").child("caption")
         5 => root.child("hud").child("over").child("at").child("panel").child("body").child("text").child("rule")
+        7 => root.child("lab").child("main").child("body").child("aim").child("list").child("fields").child("name").child("field")
+        8 => root.child("lab").child("main").child("body").child("aim").child("list").child("fields").child("say").child("field")
+        9 => root.child("lab").child("main").child("body").child("aim").child("list").child("fields").child("words").child("field")
         6 => root.child("lab").child("main").child("world").child("top").child("right").child("place")
         _ => root.child("lab").child("films").child("saved").child("rows").child("name")
     }

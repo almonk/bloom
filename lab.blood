@@ -41,6 +41,7 @@ extern service Dark {
     fn drop_at() -> u64 = "lab_drop_at"
     fn drop_take(mut out: [u8]) -> u64 = "lab_drop_take"
     fn bring(files: [u8], known: [u8], dir: [u8]) = "lab_bring"
+    fn bring_stop() = "lab_bring_stop"
     fn bring_done() -> u64 = "lab_bring_done"
     fn bring_size() -> u64 = "lab_bring_size"
     fn bring_take(mut out: [u8]) -> u64 = "lab_bring_take"
@@ -106,7 +107,7 @@ pub struct Photo {
 @derive(std.Json) pub struct SavedLook { path: str, look: Look }
 /// A look with a name, to use again. It never carries a crop or dodging, which belong to one picture.
 @derive(std.Json) pub struct Recipe { name: str, look: Look }
-@derive(std.Json) pub struct SavedLab { folders: Vec<str> = [], looks: Vec<SavedLook> = [], sizes: Vec<u64> = [], border: u64 = 0, out: str = "", favourites: Vec<str> = [], removed: Vec<str> = [], oldest_first: bool = false, recipes: Vec<Recipe> = [], tags: Vec<Tag> = [], shelf: Shelf = Shelf {}, vocab: Vec<str> = [], sort: u64 = 0, left: u64 = 0, by_day: Vec<str> = [], view: u64 = 1, plain: bool = false, strip_w: f64 = 88.0, panel_w: f64 = 276.0, glow: f64 = 0.0, grid_w: f64 = 170.0, apart: bool = false, place_names: Vec<PlaceName> = [] }
+@derive(std.Json) pub struct SavedLab { folders: Vec<str> = [], looks: Vec<SavedLook> = [], sizes: Vec<u64> = [], border: u64 = 0, out: str = "", favourites: Vec<str> = [], removed: Vec<str> = [], oldest_first: bool = false, recipes: Vec<Recipe> = [], tags: Vec<Tag> = [], shelf: Shelf = Shelf {}, vocab: Vec<str> = [], sort: u64 = 0, left: u64 = 0, by_day: Vec<str> = [], view: u64 = 1, plain: bool = false, strip_w: f64 = 88.0, panel_w: f64 = 276.0, glow: f64 = 0.0, grid_w: f64 = 170.0, apart: bool = false, place_names: Vec<PlaceName> = [], outside: Vec<str> = [], taken: Vec<Taken> = [] }
 
 /// Where a photo stood in the library.
 pub struct Flag { path: str, fav: bool, gone: bool, tag: Tag }
@@ -246,7 +247,12 @@ pub struct Lab {
     calm: bool = false // the Mac is set to reduce motion
     drag: Held = Held {} // files from outside, held over the window
     bringing: Bring = Bring {}
-    veiled: bool = false // a dialog covers the library
+    arrived: Vec<str> = [] // what became of each file of the last import
+    arrived_why: str = ""
+    outside: Vec<str> = [] // photos imported where they are
+    taken: Map<str, str> // photos that came from the Photos app, and their files
+    cameras: Vec<Camera> = []
+    veiled: bool = false // Import has taken the place of the photos
     glow: f32 = 0.0 // how bright the window is, from -1 to 1
     screen: bool = false // the window fills the screen, so macOS has put its buttons away
     grip: Grip = .None // the edge under the pointer
@@ -293,7 +299,7 @@ const FAMILIES: [str; 5] = ["Colour negative", "Slide", "Cinema", "Black and whi
 
 pub fn Lab.new(root: str, store: str, out: str) -> Lab {
     let pack = Pack { cmf: [], primaries: [], d55: [], tungsten: [], d50: [], projector: [], enlarger: [], films: [], papers: [] }
-    Lab { pack, root: root.clone(), store: store.clone(), looks: Map.new(), favs: Set.new(), gone: Set.new(), main: Tile.empty(), out: out.clone(), hist: ui.ImageId.none(), loupe: Loupe.new(), world: World.new(), tags: Map.new(), room: Set.new(), labels: Map.new(), facts: Map.new(), asked_facts: Set.new(), by_day_later: Set.new(), held_tile: Tile.empty() }
+    Lab { pack, root: root.clone(), store: store.clone(), looks: Map.new(), favs: Set.new(), gone: Set.new(), main: Tile.empty(), out: out.clone(), hist: ui.ImageId.none(), loupe: Loupe.new(), world: World.new(), tags: Map.new(), room: Set.new(), labels: Map.new(), facts: Map.new(), asked_facts: Set.new(), by_day_later: Set.new(), taken: Map.new(), held_tile: Tile.empty() }
 }
 
 /// Loads the film data and saved looks the first time the Lab is opened.
@@ -340,6 +346,9 @@ pub fn Lab.open(mut l: Lab) needs { Dark, std.sys.Fs } {
         l.glow = std.f64.clamp(saved.glow, -1.0, 1.0).to_f32()
         l.panel_w = std.f64.clamp(saved.panel_w, PANEL_LEAST.to_f64(), PANEL_MOST.to_f64()).to_f32()
         l.grid_w = std.f64.clamp(saved.grid_w, GRID_LEAST.to_f64(), GRID_MOST.to_f64()).to_f32()
+        l.outside = saved.outside.clone()
+        for t in saved.taken { l.taken.insert(t.id.clone(), t.path.clone()) }
+        l.cameras = read_cameras()
         l.ready = true
     }
     l.scan()
@@ -427,6 +436,8 @@ pub fn Lab.save(mut l: Lab) needs { std.sys.Fs } {
     for q in l.recipes { out.recipes.push(Recipe { name: q.name.clone(), look: q.look.clone() }) }
     for p in l.favs.items_view() { out.favourites.push(p.clone()) }
     for p in l.gone.items_view() { out.removed.push(p.clone()) }
+    out.outside = l.outside.clone()
+    l.taken.for_each { id, path => out.taken.push(Taken { id: id.clone(), path: path.clone() }) }
     let store = l.store
     let ok = try {
         std.sys.Fs.make_dir_all(store)?
@@ -437,9 +448,8 @@ pub fn Lab.save(mut l: Lab) needs { std.sys.Fs } {
 }
 
 fn photo_kind(name: str) -> u64 {
-    if name.ends_with(".DNG") || name.ends_with(".dng") || name.ends_with(".RAF") || name.ends_with(".raf") { return 2 }
-    for e in [".JPG", ".jpg", ".jpeg", ".JPEG", ".HEIC", ".heic", ".PNG", ".png", ".tif", ".TIF", ".tiff", ".TIFF"] { if name.ends_with(e) { return 1 } }
-    0
+    let low = std.text.lower(ending(name))
+    if low == ".dng" || low == ".raf" { 2 } else if low == ".jpg" || low == ".jpeg" || low == ".heic" || low == ".png" || low == ".tif" || low == ".tiff" { 1 } else { 0 }
 }
 
 fn collect(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
@@ -463,6 +473,7 @@ fn Lab.scan(mut l: Lab) needs { Dark, std.sys.Fs } {
     let found: Vec<str> = []
     collect(l.root, 4, mut found)
     for d in l.folders { collect(d, 4, mut found) }
+    for f in l.outside { if file_exists(f) { found.push(f.clone()) } } // a disk that isn't connected brings its photos back with it
     found.sort_by { a, b => b.cmp(a) }
     let once: Set<str> = Set.new()
     found.retain { f => once.insert(f.clone()) } // an added folder may sit inside another
@@ -1267,7 +1278,7 @@ fn Lab.read_info(mut l: Lab) needs { Dark } {
     let n = Dark.info(l.photos[l.focus].path, mut buf)
     let parts = (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split("|")
     l.info_for = l.photos[l.focus].path.clone()
-    if parts.len() != 3 { l.info = ""; return }
+    if parts.len() < 3 { l.info = ""; return }
     let (w, h) = l.photos[l.focus].look.stood(std.f64.max(std.num.parse_f64(parts[0]) ?? 6192.0, 1.0), std.f64.max(std.num.parse_f64(parts[1]) ?? 4128.0, 1.0))
     l.photo_w = w
     l.photo_h = h
@@ -2124,7 +2135,7 @@ fn draw_nothing(l: Lab, mut v: ui.View<Msg>, hidden: bool) {
         v.text_box("t", head, .Hug, .Hug, title)
         v.text_box("d", more, .Hug, .Hug, body)
         v.spacer("s1", .Fill, .Fixed(4.0))
-        if !hidden { v.row("b", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => small_button(mut v, "Import from camera", false, Msg.Dialog { open: true }); if l.problem.is_empty() { small_button(mut v, "Add folder", false, lab_msg(LabMsg.AddFolder)) } } }
+        if !hidden { v.row("b", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => small_button(mut v, "Import", false, Msg.Dialog { open: true }); if l.problem.is_empty() { small_button(mut v, "Add folder", false, lab_msg(LabMsg.AddFolder)) } } }
         else if l.filtering() { small_button(mut v, "Clear filter", false, lib_msg(.ClearSearch)) }
         else if l.filter != ALL { small_button(mut v, "Show all photos", false, lib_msg(.Source { filter: ALL, group: 0 })) }
         else { small_button(mut v, "Show removed", false, lib_msg(.Source { filter: REMOVED, group: 0 })) }

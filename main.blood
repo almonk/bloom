@@ -39,7 +39,7 @@ extern service Cam {
     fn reveal(path: [u8]) = "gr_reveal"
 }
 
-const PAGE: u64 = 40
+const PAGE: u64 = 80
 const THUMB: u64 = 480 // the long side, in pixels
 const MAX_THUMBS: u64 = 2
 const MAX_COPIES: u64 = 2
@@ -52,9 +52,9 @@ const WIRELESS: bool = false
 pub enum Phase { Idle, Pairing, StartingWifi, JoiningWifi, Reading, Ready, Leaving, Failed }
 
 pub enum Msg {
-    Tick, Connect, Disconnect, Toggle { at: u64 }, SelectNew, SelectNone
-    PickFormat { ix: u64 }, Import, Cancel, Reveal, PrevPage, NextPage
-    Quit, Dialog { open: bool }, Settings { open: bool }, Glow { value: f32 }, Lab { m: LabMsg }, LabTick, RevealLab, DevelopFresh, Settle, IntoMenu, Help, NameLook { text: str }, Resize { w: f32, h: f32, scale: f32 }
+    Tick, Connect, Disconnect, Take { m: TakeMsg }
+    PickFormat { ix: u64 }, Import, Cancel
+    Quit, Dialog { open: bool }, Settings { open: bool }, Glow { value: f32 }, Lab { m: LabMsg }, LabTick, RevealLab, Settle, Help, NameLook { text: str }, Resize { w: f32, h: f32, scale: f32 }
 }
 
 @derive(Copy, Eq)
@@ -78,7 +78,9 @@ pub struct App {
     fake: bool = false
     usb: bool = false
     usb_error: bool = false
-    shots: Vec<Shot> = []
+    roll: Vec<Shot> = [] // what is on the camera, newest first
+    shots: Vec<Shot> = [] // what Import shows, wherever it is from
+    take: Take = Take {}
     storages: Vec<str> = []
     listing: u32 = 0
     listing_on: bool = false
@@ -95,7 +97,7 @@ pub struct App {
     problem: str = "" // shown until the next import or connection
     leaving: bool = false
     quit: bool = false
-    importing: bool = false // the Import dialog is up
+    importing: bool = false // Import is in the place of the photos
     settings: bool = false // the Settings dialog is up
     help: bool = false // the keyboard shortcuts are up
     fresh: Vec<str> = [] // copied in the last import, to open in the Film Lab
@@ -132,19 +134,22 @@ fn App.fail(mut a: App, move why: str) needs { Cam } {
     if !a.fake && !a.usb { Cam.ble_set_ap(0); Cam.wifi_leave() }
 }
 
-/// Newest first: page 0 position 0 is the last shot taken.
-fn App.shot_at(a: App, pos: u64) -> u64 { a.shots.len() - 1 - pos }
 fn App.pages(a: App) -> u64 { (a.shots.len() + PAGE - 1) / PAGE }
 
-fn App.open_page(mut a: App, page: u64) needs { std.sys.Fs } {
-    for t in a.thumbs { if t.state == .Shown { a.stale.push(t.image) } }
-    a.thumbs.clear()
+fn App.open_page(mut a: App, page: u64) needs { Well, std.sys.Fs } {
+    a.close_page()
     a.page = page
     let first = page * PAGE
     let last = std.num.min(first + PAGE, a.shots.len())
     for pos in first..last {
-        let s = a.shots[a.shot_at(pos)].clone()
+        let s = a.shots[pos].clone()
         let cache = a.cache
+        if a.take.from != FROM_CAMERA {
+            a.take.serial += 1
+            let n = a.take.serial
+            a.thumbs.push(Thumb { path: "$cache/Import/$n.jpg", image: ui.ImageId.none(), shape: if s.h > 0 { s.w.to_f64().to_f32() / s.h.to_f64().to_f32() } else { 1.5 } })
+            continue
+        }
         let st = s.storage
         let dir = s.dir
         let base = s.base
@@ -165,6 +170,17 @@ fn App.start_listing(mut a: App) needs { Cam } {
 
 /// A shot counts as on the Mac when every file the current format would copy is there.
 fn App.refresh_saved(mut a: App) needs { std.sys.Fs } {
+    if a.take.from == FROM_PHOTOS { for i in 0..a.shots.len() { a.shots[i].saved = a.lab.taken.lookup(a.shots[i].id) is .Some(p) && file_exists(p) }; return }
+    if a.take.from != FROM_CAMERA {
+        let known = a.lab.by_name()
+        for i in 0..a.shots.len() {
+            let s = a.shots[i].clone()
+            let have = true
+            for f in s.files(a.format) { if !is_here(known, f, s.size_of(f)) { have = false } }
+            a.shots[i].saved = have
+        }
+        return
+    }
     for i in 0..a.shots.len() {
         let s = a.shots[i].clone()
         let have = true
@@ -173,16 +189,18 @@ fn App.refresh_saved(mut a: App) needs { std.sys.Fs } {
     }
 }
 
-fn App.finish_listing(mut a: App) needs { Cam, std.sys.Fs } {
-    a.refresh_saved()
+fn App.finish_listing(mut a: App) needs { Cam, Well, std.sys.Fs } {
     a.phase = .Ready
-    a.open_page(0)
-    let n = a.shots.len()
+    let old = a.roll.clone()
+    a.roll.clear()
+    for i in 0..old.len() { a.roll.push(old[old.len() - 1 - i].clone()) }
+    if a.take.from == FROM_CAMERA { a.show_camera() }
+    let n = a.roll.len()
     Cam.log("ready: $n shots ${a.problem}")
 }
 
 /// Lists internal memory, then the card. A storage that can't be read is said out loud, never shown as empty.
-fn App.step_listing(mut a: App) needs { Cam, std.sys.Fs } {
+fn App.step_listing(mut a: App) needs { Cam, Well, std.sys.Fs } {
     if !a.listing_on { a.start_listing(); return }
     let st = Cam.http_state(a.listing)
     if st == 0 { return }
@@ -196,7 +214,7 @@ fn App.step_listing(mut a: App) needs { Cam, std.sys.Fs } {
         } catch {
             std.json.Bad { .. } | std.sys.IoError { .. } | std.Malformed { .. } | Unlisted {} => { st = -1; [] }
         }
-        for s in move found { a.shots.push(move s) }
+        for s in move found { a.roll.push(move s) }
     }
     if st < 0 {
         a.tries += 1
@@ -210,24 +228,37 @@ fn App.step_listing(mut a: App) needs { Cam, std.sys.Fs } {
     if a.storages.is_empty() { a.finish_listing() }
 }
 
-fn App.step_thumbs(mut a: App) needs { Cam } {
+fn App.step_thumbs(mut a: App) needs { Cam, Well } {
     let loading: u64 = 0
+    let camera = a.take.from == FROM_CAMERA
     for i in 0..a.thumbs.len() {
         if a.thumbs[i].state != .Loading { continue }
         let st = Cam.http_state(a.thumbs[i].req)
         if st == 0 { loading += 1 }
         if st == 1 { a.thumbs[i].state = .OnDisk }
+        if st != 0 && a.take.from == FROM_PHOTOS { a.learn_name(a.page * PAGE + i, a.thumbs[i].req) }
         if st < 0 { a.thumbs[i].state = .Failed }
     }
     // Copies matter more than previews, so previews wait while an import runs.
     if a.active_jobs() > 0 { return }
     for i in 0..a.thumbs.len() {
-        if loading >= MAX_THUMBS { return }
+        if loading >= (if camera { MAX_THUMBS } else { 8u64 }) { return }
         if a.thumbs[i].state != .Waiting { continue }
-        let s = a.shots[a.shot_at(a.page * PAGE + i)].clone()
-        a.thumbs[i].req = Cam.http_get(photo_url(s, s.preview_file(), true), a.thumbs[i].path, 2)
+        let s = a.shots[a.page * PAGE + i].clone()
+        a.thumbs[i].req = if !camera { Well.thumb(a.take.from.to_i64().to_i32(), s.id, a.thumbs[i].path, THUMB.to_u32()) } else { Cam.http_get(photo_url(s, s.preview_file(), true), a.thumbs[i].path, 2) }
         a.thumbs[i].state = .Loading
         loading += 1
+    }
+}
+
+/// Only when its picture comes does Photos say what a photo's files are called.
+fn App.learn_name(mut a: App, at: u64, req: u32) needs { Well } {
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    let n = Well.name(req, mut buf)
+    if at >= a.shots.len() || n == 0 { return }
+    for name in (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").split(SEP) {
+        if photo_kind(name) == 2 { a.shots[at].raw = name.clone() } else { a.shots[at].jpg = name.clone() }
+        a.shots[at].base = stem(name)
     }
 }
 
@@ -245,11 +276,11 @@ fn App.count_jobs(a: App, want: JobState) -> u64 {
 
 fn App.selected(a: App) -> u64 {
     let n: u64 = 0
-    for s in a.shots { if s.selected { n += 1 } }
+    for s in a.shots { if s.selected && a.counts(s) { n += 1 } }
     n
 }
 
-fn App.step_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
+fn App.step_jobs(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
     if a.active_jobs() == 0 { return }
     let running: u64 = 0
     let now: u64 = 0
@@ -285,6 +316,7 @@ fn App.step_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
         }
         let (here, free) = locate(a.jobs[i].want, a.jobs[i].size)
         a.jobs[i].dest = free
+        if here && !a.take.skip { let n: u64 = 2; while file_exists(numbered(a.jobs[i].want, n)) { n += 1 }; a.jobs[i].dest = numbered(a.jobs[i].want, n); here = false }
         if here { a.jobs[i].state = .Done; a.jobs[i].skipped = true; running -= 1; continue }
         Cam.expect(a.jobs[i].size)
         a.jobs[i].req = Cam.http_get(a.jobs[i].url, a.jobs[i].dest, 0)
@@ -293,7 +325,7 @@ fn App.step_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
     if a.active_jobs() == 0 { a.finish_jobs() }
 }
 
-fn App.finish_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
+fn App.finish_jobs(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
     let bad: Set<u64> = Set.new()
     let here: u64 = 0
     a.fresh.clear()
@@ -307,7 +339,9 @@ fn App.finish_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
         if j.skipped { here += 1 }
     }
     a.refresh_saved()
-    if a.into > 0 && !a.fresh.is_empty() { a.lab.open(); a.lab.adopt(a.into, a.fresh) }
+    a.lab.open()
+    if a.fresh.is_empty() { a.unmake() } else { a.lab.describe(a.fresh, a.take.caption, a.take.words); if a.into > 0 { a.lab.adopt(a.into, a.fresh) } }
+    a.take.made = 0
     for j in a.jobs { if !bad.contains(j.shot) { a.shots[j.shot].selected = false } }
     let done = a.count_jobs(.Done) - here
     let failed = a.count_jobs(.Failed)
@@ -319,23 +353,27 @@ fn App.finish_jobs(mut a: App) needs { Cam, Dark, std.sys.Fs } {
         let count = if failed == 1 { "1 file wasn't copied" } else { "$failed files weren't copied" }
         a.problem = if why.is_empty() { "$count. Still selected, so you can try again." } else { "$count: $why Still selected." }
     }
+    a.roll = a.shots.clone()
     a.jobs.clear()
     Cam.log("${a.note}${a.problem}")
-    // The dialog has done its work: what came in is shown. If it was put away meanwhile, nothing jumps.
+    // Import has done its work: what came in is shown. If it was put away meanwhile, nothing jumps.
     if failed > 0 { a.on(Msg.Dialog { open: true }) }
-    else if a.importing && !a.fresh.is_empty() { a.on(Msg.DevelopFresh) }
+    else if a.importing && !a.fresh.is_empty() { a.show_fresh() }
     else { a.lab.open() }
     if failed == 0 { a.lab.note = a.note.clone() }
 }
 
-fn App.start_import(mut a: App) needs { Cam, std.sys.Fs } {
+fn App.start_import(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    if a.selected() == 0 || a.taking() || a.lab.bringing.on { return }
     a.jobs.clear()
+    if a.take.from != FROM_CAMERA { a.start_take(); return }
+    a.into = a.home_for()
     a.problem = ""
     Cam.clear_error()
     a.bytes_done = 0
     a.bytes_now = 0
     for i in 0..a.shots.len() {
-        if !a.shots[i].selected { continue }
+        if !a.shots[i].selected || !a.counts(a.shots[i]) { continue }
         let s = a.shots[i].clone()
         for f in s.files(a.format) {
             a.jobs.push(Job { shot: i, url: photo_url(s, f, false), want: dest_path(a.root, s, f), size: s.size_of(f) })
@@ -345,15 +383,14 @@ fn App.start_import(mut a: App) needs { Cam, std.sys.Fs } {
 }
 
 /// Plugging the camera in opens it straight away; unplugging returns to the start.
-fn App.step_usb(mut a: App) needs { Cam, Dark, std.sys.Fs } {
+fn App.step_usb(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
     let st = Cam.usb_state()
     if a.usb && st != 2 {
         let copying = a.active_jobs() > 0
         a.reset()
         a.phase = .Idle
-        // Nothing more to pick from, unless there is something to say.
-        a.importing = copying
-        a.lab.loupe.covered = a.help || copying
+        // Nothing more to pick from there, unless there is something to say.
+        if copying { a.unmake(); a.importing = true; a.lab.veiled = true; a.lab.loupe.covered = true } else if a.take.from == FROM_CAMERA { a.go_to(FROM_MAC, "") }
         if copying { a.fail("The camera was unplugged before the copy finished. Plug it back in and import again.") }
         a.usb = false // only now: fail() leaves Wi-Fi alone for a cable
         Cam.use_usb(0)
@@ -368,11 +405,12 @@ fn App.step_usb(mut a: App) needs { Cam, Dark, std.sys.Fs } {
         Cam.use_usb(1)
         a.model = cam_text(0)
         a.phase = .Reading
-        if !a.lab.cropping && !a.lab.exporting { a.on(Msg.Dialog { open: true }) }
+        // Whatever else is being copied is not interrupted.
+        if !a.lab.cropping && !a.lab.exporting && !a.take.running { a.go_to(FROM_CAMERA, ""); a.on(Msg.Dialog { open: true }) }
     }
 }
 
-fn App.step_connection(mut a: App) needs { Cam, Dark, std.sys.Fs } {
+fn App.step_connection(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
     match a.phase {
         .Pairing => {
             let st = Cam.ble_state()
@@ -389,7 +427,7 @@ fn App.step_connection(mut a: App) needs { Cam, Dark, std.sys.Fs } {
             if st == 2 { a.phase = .Reading }
         }
         .Reading => { if a.listing_on || a.tries == 0 || a.ticks % 10 == 0 { a.step_listing() } }
-        .Ready => { a.battery = if a.usb { -1 } else { Cam.ble_battery() }; a.step_jobs(); a.step_thumbs() }
+        .Ready => { a.battery = if a.usb { -1 } else { Cam.ble_battery() }; a.step_jobs() }
         .Leaving => {
             // If Bluetooth dropped, the camera can't confirm, so stop waiting for it after 5 seconds.
             if !a.fake && (Cam.ble_ap() == 0 || a.ticks > 50) && Cam.wifi_state() == 2 { Cam.wifi_leave() }
@@ -399,10 +437,9 @@ fn App.step_connection(mut a: App) needs { Cam, Dark, std.sys.Fs } {
     }
 }
 
-fn App.reset(mut a: App) {
-    for t in a.thumbs { if t.state == .Shown { a.stale.push(t.image) } }
-    a.thumbs.clear()
-    a.shots.clear()
+fn App.reset(mut a: App) needs { Well } {
+    a.roll.clear()
+    if a.take.from == FROM_CAMERA { a.close_page(); a.shots.clear(); a.page = 0; a.take.at = 0 }
     a.jobs.clear()
     a.storages = ["sd1", "in"]
     a.listing_on = false
@@ -419,7 +456,7 @@ fn App.clear_wifi_previews(a: App) needs { std.sys.Fs } {
     for e in std.sys.Fs.list(cache) ?? [] { if e.name.starts_with("wifi-") { let n = e.name; std.sys.Fs.remove("$cache/$n") ?? () } }
 }
 
-fn App.on(mut a: App, msg: Msg) needs { Cam, Dark, std.sys.Fs } {
+fn App.on(mut a: App, msg: Msg) needs { Cam, Dark, Well, std.sys.Fs } {
     match msg {
         .Help => { a.help = !a.help; a.lab.loupe.covered = a.help || a.importing || a.settings }
         .Settings { open } => {
@@ -431,33 +468,45 @@ fn App.on(mut a: App, msg: Msg) needs { Cam, Dark, std.sys.Fs } {
         .Glow { value } => { a.lab.glow = std.f32.clamp(value, -1.0, 1.0); a.lab.unsaved = true }
         .Dialog { open } => {
             if open && a.lab.naming { a.lab.on(LabMsg.Named) }
+            if open && !a.importing {
+                // It opens on a camera if there is one, and where it was left otherwise.
+                a.lab.open()
+                let cache = a.cache
+                if !a.taking() { Well.wipe("$cache/Import"); a.take.named = false; a.take.to = TO_NEW; a.take.within = 0; a.take.view = 0; a.go_to(if a.camera_on() { FROM_CAMERA } else if a.take.from == FROM_PHOTOS { FROM_PHOTOS } else { FROM_MAC }, "") }
+            }
+            if !open && !a.taking() { a.close_page() }
             a.importing = open
+            a.lab.veiled = open
             a.lab.loupe.covered = a.help || a.settings || open
             if open { a.lab.save() } else { a.lab.open() }
         }
+        .Take { m } => a.on_take(m)
         .Lab { m } => { let was = a.lab.pose(); a.lab.on(m); a.lab.depart(was) }
-        .NameLook { text } => a.lab.typed(text)
+        .NameLook { text } => {
+            if !a.lab.naming || a.lab.typing < TYPE_PROJECT { a.lab.typed(text); return }
+            if a.lab.typing == TYPE_PROJECT { a.take.name = text.clone(); a.take.named = !text.is_empty() } else if a.lab.typing == TYPE_SAY { a.take.caption = text.clone() } else { a.take.words = text.clone() }
+        }
         .LabTick => a.lab.loupe.tick()
         .Settle => {}
-        .IntoMenu => { a.lab.open(); a.into = a.lab.pick_project(a.into) }
         .Quit => {
             // Work in progress gets a chance to finish; asking twice means now.
-            if a.leaving || (a.lab.batch.is_empty() && !a.lab.bringing.on && a.active_jobs() == 0) { a.quit = true; return }
+            if a.leaving || (a.lab.batch.is_empty() && !a.lab.bringing.on && !a.taking()) { a.quit = true; return }
             a.leaving = true
             a.lab.save()
-            let left = if a.active_jobs() > 0 { a.active_jobs() } else { a.lab.batch.len() }
-            let what = if a.active_jobs() > 0 { "copied" } else { "exported" }
+            let left = if a.active_jobs() > 0 { a.active_jobs() } else if a.taking() { std.num.max(a.take.total, 1) } else { a.lab.batch.len() }
+            let what = if a.taking() { "copied" } else { "exported" }
             a.problem = "Quitting once $left more are $what. Quit again to stop now."
             a.lab.note = a.problem.clone()
         }
         .Resize { w, h, scale } => { a.lab.screen = Cam.full_screen() == 1; a.lab.resize(w, h, scale) }
-        .DevelopFresh => { a.on(Msg.Dialog { open: false }); a.lab.show_all(); a.lab.pick(a.fresh) }
         .RevealLab => { let dir = a.lab.out.clone(); std.sys.Fs.make_dir_all(dir) ?? (); Cam.reveal(dir) }
-        .Tick => { a.ticks += 1; a.lab.autosave(); if !a.fake { a.step_usb() }; a.step_connection() }
+        .Tick => { a.ticks += 1; a.lab.autosave(); if !a.fake { a.step_usb() }; a.step_connection(); a.step_take(); if a.importing { a.step_thumbs() } }
         .Connect => {
             if !WIRELESS && !a.fake { return }
             a.importing = true
+            a.lab.veiled = true
             a.lab.loupe.covered = true
+            a.go_to(FROM_CAMERA, "")
             a.reset()
             a.clear_wifi_previews()
             if a.fake { a.model = "RICOH GR (simulated)"; a.phase = .Reading } else { Cam.ble_start(); a.phase = .Pairing }
@@ -467,15 +516,9 @@ fn App.on(mut a: App, msg: Msg) needs { Cam, Dark, std.sys.Fs } {
             a.phase = .Leaving
             if !a.fake { Cam.ble_set_ap(0) }
         }
-        .Toggle { at } => { if a.active_jobs() == 0 { a.shots[at].selected = !a.shots[at].selected } }
-        .SelectNew => { for i in 0..a.shots.len() { a.shots[i].selected = !a.shots[i].saved } }
-        .SelectNone => { for i in 0..a.shots.len() { a.shots[i].selected = false } }
         .PickFormat { ix } => { a.format = if ix == 0 { .Both } else if ix == 1 { .Jpeg } else { .Raw }; a.refresh_saved() }
         .Import => a.start_import()
-        .Cancel => a.jobs.retain { j => j.state != .Waiting } // files already in flight finish
-        .Reveal => { let _ = std.sys.Fs.make_dir_all(a.root) ?? (); Cam.reveal(a.root) }
-        .PrevPage => { if a.page > 0 { a.open_page(a.page - 1) } }
-        .NextPage => { if a.page + 1 < a.pages() { a.open_page(a.page + 1) } }
+        .Cancel => { a.jobs.retain { j => j.state != .Waiting }; if a.take.running { Well.halt(); Dark.bring_stop() } } // files already in flight finish
     }
 }
 
@@ -489,175 +532,14 @@ fn type_style(size: f32, face: u8, color: u32) -> ui.Style {
     ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(color)) }
 }
 
-fn draw_welcome(a: App, mut v: ui.View<Msg>) {
-    let title = text_style(mut v, 19.0, ui.FACE_SEMIBOLD, TEXT)
-    let body = text_style(mut v, 12.5, ui.FACE_REGULAR, SOFT)
-    let quiet = text_style(mut v, 11.5, ui.FACE_REGULAR, FAINT)
-    let busy = a.phase != .Idle && a.phase != .Failed
-    let head = match a.phase {
-        .Pairing => "Looking for your GR"
-        .StartingWifi => "Turning on the camera's Wi-Fi"
-        .JoiningWifi => "Joining the camera's Wi-Fi"
-        .Reading => "Reading photos"
-        .Leaving => "Reconnecting your usual Wi-Fi"
-        .Failed => "Couldn't connect"
-        _ => "Plug in your camera"
-    }
-    let detail = match a.phase {
-        .Pairing => "Turn the camera on. The first time, start pairing in its menu and accept it on both."
-        .Failed => a.error
-        .Idle => "Use a USB-C cable and turn the camera on. Your photos appear here."
-        _ => "This takes a few seconds."
-    }
-    v.col("welcome", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-        if busy { ui.kit.spinner(mut v, "spin", 30.0, rgb(pen(v, 0xb0b0b0))) }
-        else { v.system_symbol("cam", if a.phase == .Failed { "exclamationmark.triangle" } else { "camera" }, 72.0, 52.0, 0u8, .Color { color: rgb(pen(v, 0x6a6a6a)) }) }
-        v.spacer("s0", .Fill, .Fixed(6.0))
-        v.text_box("head", head, .Hug, .Hug, title)
-        for line in detail.replace(". ", ".\n").lines() { v.text_box(line, line, .Hug, .Hug, body) }
-        if WIRELESS && !busy {
-            v.spacer("s1", .Fill, .Fixed(18.0))
-            small_button(mut v, if a.phase == .Failed { "Try again" } else { "Connect without a cable" }, false, Msg.Connect)
-            v.text_box("wifi", "Uses the camera's Wi-Fi, so your internet drops until you disconnect.", .Hug, .Hug, quiet)
-        }
-    }
-}
-
-/// A photo on the camera, in a place as wide as every other so nothing moves sideways while the pictures arrive.
-fn draw_tile(a: App, mut v: ui.View<Msg>, i: u64, long: f32, high: f32) {
-    let at = a.shot_at(a.page * PAGE + i)
-    let s = a.shots[at]
-    let t = a.thumbs[i]
-    let (w, h) = small_size(t.shape, long, long)
-    let name = bed_style(mut v, 11.0, ui.FACE_REGULAR, if s.selected { WHITE } else { SOFT })
-    let kind = bed_style(mut v, 11.0, ui.FACE_REGULAR, FAINT)
-    v.stack(s.base, ui.Box { w: .Fixed(long), h: .Fixed(high + 20.0) }) { mut v =>
-        v.col("c", ui.Box { h: .Fill, gap: 5.0, align: .Center, justify: .Center }) { mut v =>
-            framed(mut v, Tile { image: if t.state == .Shown { t.image } else { ui.ImageId.none() } }, w, h, if s.selected { WHITE } else { bed(v, 0x262626) })
-            v.row("cap", ui.Box { w: .Fixed(std.num.max(w, 110.0f32)), justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
-                v.text_box("name", s.base, .Hug, .Hug, name)
-                if s.saved { v.system_symbol("saved", "checkmark.circle.fill", 13.0, 11.0, 1u8, .Color { color: rgb(pen_at(v, 0x8fae8b)) }) }
-                else { v.text_box("kind", s.kind_label(), .Hug, .Hug, kind) }
-            }
-        }
-        hit(mut v, if s.saved { "${s.base}, already on this Mac" } else { s.base }, 3.0, a.active_jobs() > 0, Msg.Toggle { at })
-    }
-}
-
-fn draw_library(a: App, mut v: ui.View<Msg>, wide: f32) {
-    let bg = fill(mut v, VIEWER)
-    let foot = sloped(mut v, 0x434343, 0x303030)
-    let dim = text_style(mut v, 11.0, ui.FACE_REGULAR, SOFT)
-    let total = a.shots.len()
-    let picked = a.selected()
-    let active = a.active_jobs()
-    v.scroll("grid", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), style: bg }) { mut v =>
-        let gap: f32 = 14.0
-        let room = wide - 40.0
-        let cols = std.num.max(((room + gap) / (176.0f32 + gap)).to_f64().to_u64(), 2)
-        let w = (room - gap * (cols - 1).to_f64().to_f32()) / cols.to_f64().to_f32()
-        v.col("rows", ui.Box { gap: 14.0 }) { mut v =>
-            if total == 0 { v.text("none", "No photos on this camera.", dim) }
-            for r in 0..(a.thumbs.len() + cols - 1) / cols {
-                let to = std.num.min((r + 1) * cols, a.thumbs.len())
-                let high: f32 = 0.0
-                for i in r * cols..to { high = std.num.max(high, small_size(a.thumbs[i].shape, w, w).1) }
-                v.row_ix(r, ui.Box { gap }) { mut v =>
-                    for i in r * cols..to { draw_tile(a, mut v, i, w, high) }
-                }
-            }
-        }
-    }
-    hairline_h(mut v, "foot line")
-    v.row("foot", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: foot }) { mut v =>
-        if active > 0 {
-            let all = a.jobs.len()
-            let done = all - active
-            let size = megabytes(a.bytes_done + a.bytes_now)
-            let groove = v.style(ui.Style { radius: 3.0, gradient: ramp(sunken(v, 0x0c0c0c), sunken(v, 0x202020)), clip_children: true })
-            let bar = v.style(ui.Style { radius: 3.0, gradient: ramp(0xe0694a, 0xb2391e) })
-            v.text_box("prog", "Copying $done of $all", .Hug, .Hug, dim)
-            v.row("bar", ui.Box { w: .Fixed(240.0), h: .Fixed(6.0), style: groove }) { mut v => v.rect("b", ui.Box { w: .Fixed(240.0f32 * done.to_f64().to_f32() / all.to_f64().to_f32()), h: .Fill, style: bar }) }
-            v.text_box("size", size, .Fill, .Hug, dim)
-            small_button(mut v, "Stop", false, Msg.Cancel)
-        } else {
-            small_button(mut v, "Select new", total == 0, Msg.SelectNew)
-            small_button(mut v, "Select none", picked == 0, Msg.SelectNone)
-            if !a.problem.is_empty() { v.text_box("problem", a.problem, .Fill, .Hug, text_style(mut v, 11.0, ui.FACE_MEDIUM, AMBER)) }
-            else { v.text_box("note", if picked > 0 { "$picked selected" } else { a.note }, .Fill, .Hug, dim) }
-            if a.pages() > 1 {
-                let here = a.page + 1
-                let pages = a.pages()
-                small_button(mut v, "Newer", a.page == 0, Msg.PrevPage)
-                v.text_box("page", "$here of $pages", .Hug, .Hug, dim)
-                small_button(mut v, "Older", here == pages, Msg.NextPage)
-            }
-        }
-    }
-}
-
-/// Import, over whatever was on screen: the camera's photos, what to copy and where to. Esc puts it away; copying goes on.
-fn draw_import(a: App, mut v: ui.View<Msg>) {
-    let ready = a.phase == .Ready
-    let picked = a.selected()
-    let active = a.active_jobs() > 0
-    let guard = v.style(ui.Style { overlay: true })
-    let shade = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.42)), fade_enter: true })
-    let panel = v.style(ui.Style {
-        overlay: true, radius: 10.0, bg: .Some(rgb(metal(v, PANEL))), border_w: 1.0, border: .Some(rgb(if setting(v) <= 0.0 { metal(v, 0x5a5a5a) } else { metal(v, EDGE) })), clip_children: true
-        shadow_blur: 44.0, shadow_dy: 14.0, shadow_alpha: 0.6, fade_enter: true
-    })
-    let bar = sloped(mut v, 0x4a4a4a, 0x363636)
-    let title = text_style(mut v, 13.0, ui.FACE_SEMIBOLD, WHITE)
-    let dim = text_style(mut v, 11.0, ui.FACE_REGULAR, SOFT)
-    let w = if ready { std.num.min(v.vp().w - 80.0, 1080.0f32) } else { 540.0f32 }
-    let h = if ready { std.num.min(v.vp().h - 80.0, 780.0f32) } else { 400.0f32 }
-    v.stack("import", ui.Box { w: .Fill, h: .Fill, style: guard }) { mut v =>
-        v.rect("shade", ui.Box { w: .Fill, h: .Fill, style: shade })
-        v.on_input(|move e| match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass })
-        settings_key(mut v)
-        if !a.help { help_key(mut v) } // keys stop at this layer, so it has its own
-        v.key(.Escape, ui.Mods {}, Msg.Dialog { open: false })
-        if ready && picked > 0 && !active { v.key(.Enter, ui.Mods {}, Msg.Import) }
-        v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: panel }) { mut v =>
-                v.row("head", ui.Box { h: .Fixed(44.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: bar }) { mut v =>
-                    v.text_box("t", if ready { "Import from ${a.model}" } else { "Import" }, .Hug, .Hug, title)
-                    let n = a.shots.len()
-                    let b = a.battery
-                    v.text_box("n", if !ready { "" } else if a.usb { "$n shots, USB" } else if b >= 0 { "$n shots, battery $b%" } else { "$n shots" }, .Fill, .Hug, dim)
-                    if ready && !a.usb { small_button(mut v, "Disconnect", active, Msg.Disconnect) }
-                    small_button(mut v, "Show in Finder", false, Msg.Reveal)
-                }
-                hairline_h(mut v, "head line")
-                if ready { draw_library(a, mut v, w) } else { draw_welcome(a, mut v) }
-                hairline_h(mut v, "act line")
-                v.row("act", ui.Box { h: .Fixed(50.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                    if ready && !active {
-                        v.text_box("into", "Into", .Hug, .Hug, dim)
-                        small_button(mut v, ui.tokens.fit(a.lab.project_name(a.into), 23, .Right), false, Msg.IntoMenu)
-                        v.spacer("g", .Fixed(8.0), .Fixed(1.0))
-                        v.text_box("copy", "Copy", .Hug, .Hug, dim)
-                        choices(mut v, "format", ["RAW + JPEG", "JPEG", "RAW"], match a.format { .Both => 0u64, .Jpeg => 1u64, .Raw => 2u64 }, 252.0, |ix| Msg.PickFormat { ix })
-                    }
-                    v.spacer("s", .Fill, .Fixed(1.0))
-                    small_button(mut v, if active { "Hide" } else { "Close" }, false, Msg.Dialog { open: false })
-                    if ready { main_button(mut v, if picked == 0 { "Import" } else { "Import $picked" }, picked == 0 || active, Msg.Import) }
-                }
-            }
-        }
-    }
-}
-
 fn draw(a: App, mut v: ui.View<Msg>) {
     let bg = v.style(ui.Style { bg: .Some(rgb(bed_at(VIEWER, a.lab.glow))) })
     v.stack("window", lit_root(a.lab.glow)) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: bg }) { mut v =>
-            v.key(.Char { ch: 'i' }, ui.Mods { cmd: true }, Msg.Dialog { open: true })
+            v.key(.Char { ch: 'i' }, ui.Mods { cmd: true }, Msg.Dialog { open: !a.importing })
             settings_key(mut v)
-            draw_lab(a.lab, mut v)
+            if a.importing { draw_take(a, mut v) } else { draw_lab(a.lab, mut v) }
         }
-        if a.importing { draw_import(a, mut v) }
         draw_settings(a.lab, a.settings, mut v)
         draw_catch(a.lab, mut v)
         // While a look's name is being typed, ? is just a character.
@@ -668,7 +550,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
 // ------------------------------------------------------------------ Loop
 
 fn upload_thumbs(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, ui.WindowHost } {
-    if a.stale.is_empty() && !(a.thumbs.any { t => t.state == .OnDisk }) { return }
+    if a.stale.is_empty() && a.take.big.state != .OnDisk && !(a.thumbs.any { t => t.state == .OnDisk }) { return }
     r.with_window(ui.app.MAIN, |mut sh| {
         for id in a.stale { sh.release_image(id) }
         a.stale.clear()
@@ -682,12 +564,19 @@ fn upload_thumbs(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels:
             a.thumbs[i].image = image
             a.thumbs[i].state = if image.is_none() { .Failed } else { .Shown }
         }
+        if a.take.big.state == .OnDisk {
+            let size = Cam.thumb(a.take.big.path, mut pixels, 2000u32, 2000u32).to_i64().to_u64()
+            let (w, h) = (size >> 16, size & 0xffff)
+            a.take.big.image = if w > 0 && h > 0 { sh.upload_image(pixels.view_of()[0..w * h * 4], w, h) } else { ui.ImageId.none() }
+            a.take.big.state = if a.take.big.image.is_none() { .Failed } else { .Shown }
+            if h > 0 { a.take.big.shape = w.to_f64().to_f32() / h.to_f64().to_f32() }
+        }
     })
     r.invalidate(ui.app.MAIN)
 }
 
 /// GR_AUTOTEST drives the real app end to end: connect, copy the newest shot, disconnect, quit.
-fn autotest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn autotest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     let shot = "/tmp/gr-autotest-$step.png"
     if step == 0 {
         if a.usb { step = 1 } else if a.fake || a.ticks > 150 { a.on(.Connect); step = 1 } // 15s to find a cable
@@ -699,18 +588,20 @@ fn autotest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) n
     }
     if step == 1 && a.phase == .Ready && !(a.thumbs.any { t => t.state == .Waiting || t.state == .Loading || t.state == .OnDisk }) {
         let n: u64 = if a.fake || a.usb { 6 } else { 1 }
-        for pos in 0..std.num.min(n, a.shots.len()) { let at = a.shot_at(pos); a.on(Msg.Toggle { at }) }
+        a.take.to = 0
+        a.on(take_msg(.All { on: false }))
+        for at in 0..std.num.min(n, a.shots.len()) { a.on(take_msg(.Check { at, to: false })) }
         step = 2
         return
     }
     if step == 2 && a.ticks % 10 == 0 { r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot(shot) }); a.on(.Import); step = 3; return }
-    if step == 3 && a.active_jobs() == 0 { step = 4; return }
+    if step == 3 && !a.taking() { step = 4; return }
     if step == 4 && a.ticks % 10 == 0 { r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot(shot) }); if !a.usb { a.on(.Disconnect) }; step = 5; return }
     if step == 5 && (a.phase == .Idle || a.usb) { a.quit = true }
 }
 
 /// GR_SIZETEST resizes the real window through each screen and saves a picture of every size.
-fn sizetest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn sizetest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     if step == 0 { a.on(Msg.Dialog { open: false }); a.on(lab_msg(LabMsg.MarkAll)); a.on(lab_msg(LabMsg.Film { ix: 1 })); step = 1; return }
     if a.lab.busy() { a.ticks = 0; return }
     if a.ticks < 6 { return }
@@ -728,7 +619,7 @@ fn sizetest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) n
 }
 
 /// GR_LABTEST=film shows one photo from /tmp/gr-roll through each process.
-fn filmtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn filmtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     if a.lab.busy() { a.ticks = 0; return }
     if a.ticks < 3 { return }
     let shot = "/tmp/gr-film-$step.png"
@@ -754,7 +645,7 @@ fn filmtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) n
 }
 
 /// The library half of the lab test (GR_LABTEST=library), on a throwaway roll in /tmp/gr-roll.
-fn librarytest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn librarytest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     if a.lab.busy() { a.ticks = 0; return }
     if a.ticks < 4 { return }
     let shot = "/tmp/gr-lab-$step.png"
@@ -790,7 +681,7 @@ fn librarytest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64
 }
 
 /// GR_LABTEST walks the Film Lab with five photos or more in /tmp/gr-roll and saves a picture of each step.
-fn labtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn labtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     if step == 0 { a.on(Msg.Dialog { open: false }); step = 1; return }
     if step >= 60 { filmtest(mut r, mut a, mut step); return }
     if step >= 30 { librarytest(mut r, mut a, mut step); return }
@@ -862,7 +753,7 @@ fn labtest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) ne
 }
 
 /// One turn of the loop: input, messages and drawing.
-fn turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, small: bool) -> bool needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, small: bool) -> bool needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     r.next(
         mut a,
         |a, mut sh| {
@@ -885,7 +776,7 @@ fn turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, small: bool) -> bool
 }
 
 /// The work between turns: finished pictures go up to the window.
-fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, std.sys.Fs, ui.WindowHost } {
+fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     upload_thumbs(mut r, mut a, mut pixels)
     let more = false
     if (a.lab.grid || a.lab.left == 2) && r.find_slot(ui.app.MAIN) is .Some(ix) {
@@ -903,9 +794,11 @@ fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Ve
     if click > 0 && !a.help && !a.importing && !a.settings { a.lab.right_clicked((click >> 32).to_f64().to_f32(), (click & 0xffffffff).to_f64().to_f32()); r.invalidate(ui.app.MAIN) }
     if a.lab.watch_map() { r.invalidate(ui.app.MAIN) }
     let copying = a.lab.bringing.on
+    let ours = a.lab.bringing.ours
     if a.lab.watch_files(!a.help && !a.settings, a.importing) { r.invalidate(ui.app.MAIN) }
+    if copying && !a.lab.bringing.on && ours { a.finish_take(0); r.invalidate(ui.app.MAIN) }
     // Dropped photos are shown once they are in, unless the camera is still being copied from.
-    if copying && !a.lab.bringing.on && a.importing && a.active_jobs() == 0 { a.on(Msg.Dialog { open: false }) }
+    else if copying && !a.lab.bringing.on && a.importing && !a.taking() { a.on(Msg.Dialog { open: false }) }
     if Cam.asked_settings() == 1 && !a.settings { a.on(Msg.Settings { open: true }); r.invalidate(ui.app.MAIN) }
     let changed = false
     r.with_window(ui.app.MAIN, |mut sh| { changed = a.lab.pump(mut sh, mut pixels) })
@@ -914,7 +807,7 @@ fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Ve
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, Cam, Dark, Hand } {
+    provide { std.sys.Host, ui.WindowHost, Cam, Dark, Well, Hand } {
         let home = std.os.env("HOME") ?? "/tmp"
         Cam.init()
         if Cam.is_labtest() == 0 && Cam.is_sizetest() == 0 && Cam.is_fake() == 0 { bring_library("$home/Library/Application Support/gr-transfer", "$home/Library/Application Support/Bloom") }
@@ -929,7 +822,7 @@ pub fn main() -> u8 {
         if Cam.is_labtest() > 0 && Cam.is_labtest() < 4 { a.lab.root = "/tmp/gr-roll" }
         if step >= 30 || (Cam.is_labtest() == 0 && Cam.is_sizetest() == 0) { a.lab.open() }
         if Cam.is_labtest() == 5 { a.lab.root = "/tmp/gr-loupe-roll"; a.lab.store = "/tmp/gr-loupe-state"; a.lab.out = "/tmp/gr-loupe-state/out" }
-        if Cam.is_labtest() == 7 || Cam.is_labtest() >= 8 { a.root = "/tmp/gr-shelf-roll"; a.lab.root = "/tmp/gr-shelf-roll"; a.lab.store = "/tmp/gr-shelf-state"; a.lab.out = "/tmp/gr-shelf-state/out" }
+        if Cam.is_labtest() == 7 || Cam.is_labtest() >= 8 { a.cache = "/tmp/gr-shelf-state/cache"; a.root = "/tmp/gr-shelf-roll"; a.lab.root = "/tmp/gr-shelf-roll"; a.lab.store = "/tmp/gr-shelf-state"; a.lab.out = "/tmp/gr-shelf-state/out" }
         if Cam.is_labtest() == 6 { a.root = "/tmp/gr-keys-roll"; a.lab.root = "/tmp/gr-keys-roll"; a.lab.store = "/tmp/gr-keys-state"; a.lab.out = "/tmp/gr-keys-state/out" }
         let pixels: Vec<u8> = Vec.filled(PIXELS, 0u8)
         let small = Cam.is_small() == 1
@@ -938,7 +831,7 @@ pub fn main() -> u8 {
         defer r.close()
         loop {
             let more = turn(mut r, mut a, small)
-            if a.leaving && a.lab.batch.is_empty() && !a.lab.bringing.on && a.active_jobs() == 0 { a.quit = true }
+            if a.leaving && a.lab.batch.is_empty() && !a.lab.bringing.on && !a.taking() { a.quit = true }
             if !more || a.quit { break }
             if !menu_done { Cam.menu(); menu_done = true }
             after_turn(mut r, mut a, mut pixels)
@@ -947,6 +840,7 @@ pub fn main() -> u8 {
             if Cam.is_labtest() == 5 { walk_loupe(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 15 { walk_promo(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 14 { walk_glass(mut r, mut a, mut pixels); break }
+            if Cam.is_labtest() == 18 { walk_import(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 17 { walk_places(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 16 { walk_fold(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 13 { walk_flight(mut r, mut a, mut pixels); break }

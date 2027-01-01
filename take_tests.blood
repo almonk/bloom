@@ -1,0 +1,184 @@
+namespace bloom
+
+priv fn lines_of(rows: [[str]]) -> str { let out: Vec<str> = []; for r in rows { out.push(joined(r, SEP)) }; joined(out, RS) }
+
+test "each camera gets its own icon, and an unknown one the plain one" {
+    provide { std.sys.Host } {
+        let list = std.json.decode<CameraList>(std.sys.Fs.read_text("resources/cameras.json")?)?
+        let all = list.cameras.clone()
+        for (model, icon) in [("RICOH GR IV HDF", "cam-gr4hdf"), ("RICOH GR IV", "cam-gr4"), ("RICOH GR IIIx", "cam-gr3x"), ("RICOH GR III", "cam-gr3"), ("Ricoh gr iii", "cam-gr3"), ("FUJIFILM X-T50", "cam-xt50"), ("X-T50", "cam-xt50"), ("FUJIFILM X100VI", "cam-other"), ("", "cam-other")] { assert camera_icon(all, model) == icon }
+        for c in all { assert std.sys.Fs.exists("resources/icons/${c.icon}.png")? && !c.look.is_empty() }
+    }
+}
+
+test "a folder's answer is read into columns and photos, a RAW with its JPEG" {
+    let got = parse_answer(lines_of([["0", "/a", "ok"], ["D", "/a/deep", "deep", "folder"], ["-", "", "", ""],
+        ["F", "/a/One.JPG", "One.JPG", "100", "1767225600", "0", "0"], ["F", "/a/Two.DNG", "Two.DNG", "300", "1767225601", "0", "0"], ["F", "/a/Two.JPG", "Two.JPG", "50", "1767225601", "0", "0"],
+        ["F", "/a/v1.2.heic", "v1.2.heic", "7", "0", "0", "0"]]))
+    assert got.kind == FROM_MAC && got.id == "/a" && got.how == "ok"
+    assert got.lines.len() == 2 && got.lines[0].name == "deep" && got.lines[1].id.is_empty()
+    assert got.shots.len() == 3
+    assert got.shots[1].raw == "Two.DNG" && got.shots[1].jpg == "Two.JPG" && got.shots[1].raw_size == 300 && got.shots[1].jpg_size == 50
+    assert got.shots[1].dir == "/a" && got.shots[1].id == "/a/Two.JPG" && got.shots[1].files(.Both).len() == 2
+    assert got.shots[2].base == "v1.2" && got.shots[2].jpg == "v1.2.heic"
+    let photos = parse_answer(lines_of([["2", "all", "ok"], ["F", "ABC/L0/001", "", "0", "1767225600", "6000", "4000"]]))
+    assert photos.kind == FROM_PHOTOS && photos.shots.len() == 1 && photos.shots[0].id == "ABC/L0/001" && photos.shots[0].w == 6000
+    assert parse_answer("").shots.is_empty()
+}
+
+test "the camera's own date is put in words" {
+    assert exif_day("2026:05:09 18:02:11") == "9 May 2026, 18:02" && exif_day("0000:00:00 00:00:00").is_empty() && exif_day("").is_empty()
+}
+
+test "columns slide off to the left, and the newest stay" {
+    assert columns_from(2, 0, 4) == 0 && columns_from(6, 0, 4) == 2 && columns_from(6, 1, 4) == 1 && columns_from(6, 9, 4) == 0
+}
+
+priv struct Trip { a: App, dir: str }
+/// A library with one photo, and a folder with four of which one is that.
+priv fn trip(dir: str) -> Trip needs { Dark, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/lib/100RICOH")?
+    std.sys.Fs.make_dir_all("$dir/from")?
+    for (p, t) in [("lib/100RICOH/Here.JPG", "here"), ("from/Here.JPG", "here"), ("from/New.JPG", "new"), ("from/Pair.DNG", "raw"), ("from/Pair.JPG", "jpeg"), ("from/Other.JPG", "other")] { std.sys.write_text("$dir/$p", t)? }
+    let a = App { root: "$dir/lib", cache: "$dir/cache", lab: Lab.new("$dir/lib", "$dir/state", "$dir/out") }
+    a.lab.ready = true
+    a.lab.scan()
+    a.importing = true
+    a.take.here = "$dir/from"
+    Trip { a, dir: dir.clone() }
+}
+priv fn from_folder(mut t: Trip) needs { Cam, Well, std.sys.Fs } {
+    let d = t.dir
+    t.a.arrive(parse_answer(lines_of([["0", "$d/from", "ok"], ["F", "$d/from/Here.JPG", "Here.JPG", "4", "0", "0", "0"], ["F", "$d/from/New.JPG", "New.JPG", "3", "0", "0", "0"],
+        ["F", "$d/from/Other.JPG", "Other.JPG", "5", "0", "0", "0"], ["F", "$d/from/Pair.DNG", "Pair.DNG", "3", "0", "0", "0"], ["F", "$d/from/Pair.JPG", "Pair.JPG", "4", "0", "0", "0"]])))
+}
+priv fn finish(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
+    let n: u64 = 0
+    while a.lab.bringing.on && n < 2000000 { let _ = a.lab.watch_files(true, true); n += 1 }
+    if a.take.running { a.finish_take(0) }
+}
+
+test "a folder goes into a new project, without what is already here" {
+    provide { std.sys.Host, Cam, Dark, Well } {
+        let tmp = std.r#test.TempDir.with_prefix("bloom-take")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let t = trip(tmp.path())?
+        let d = t.dir.clone()
+        from_folder(mut t)
+        assert t.a.shots.len() == 4 && t.a.shots[0].saved && t.a.selected() == 3
+        t.a.on(take_msg(.Check { at: 0, to: false }))
+        assert t.a.selected() == 3 // it is here already, so it can't be checked
+        t.a.take.name = "Wyoming"
+        t.a.take.caption = "Out west"
+        t.a.take.words = "Desert, Trip"
+        assert t.a.promise() == ("Import 3 photos", "into a new project named “Wyoming”.")
+        t.a.on(Msg.Import)
+        finish(mut t.a)
+        assert !t.a.taking() && !t.a.importing && t.a.problem.is_empty()
+        for f in ["New.JPG", "Other.JPG", "Pair.DNG", "Pair.JPG"] { assert std.sys.Fs.exists("$d/lib/Added/$f")? && std.sys.Fs.exists("$d/from/$f")? }
+        assert !std.sys.Fs.exists("$d/lib/Added/Here.JPG")?
+        assert t.a.lab.shelf.groups.len() == 1 && t.a.lab.shelf.groups[0].name == "Wyoming" && t.a.lab.shelf.groups[0].photos.len() == 3
+        assert t.a.lab.group == t.a.lab.shelf.groups[0].id && t.a.lab.photos.len() == 3 && t.a.lab.marked() == 3
+        let tag = t.a.lab.tag("$d/lib/Added/New.JPG")
+        assert tag.caption == "Out west" && tag.words.len() == 2
+    }
+}
+
+test "importing nothing new leaves no empty project, and duplicates come in when wanted" {
+    provide { std.sys.Host, Cam, Dark, Well } {
+        let tmp = std.r#test.TempDir.with_prefix("bloom-take")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let t = trip(tmp.path())?
+        let d = t.dir.clone()
+        from_folder(mut t)
+        for f in ["New.JPG", "Other.JPG", "Pair.DNG", "Pair.JPG"] { std.sys.Fs.remove("$d/from/$f")? }
+        t.a.on(Msg.Import)
+        finish(mut t.a)
+        assert t.a.lab.shelf.groups.is_empty() && t.a.importing && !t.a.problem.is_empty()
+        t.a.on(take_msg(.All { on: false }))
+        t.a.on(take_msg(.Skip))
+        t.a.on(take_msg(.Check { at: 0, to: false }))
+        t.a.take.to = 0
+        assert t.a.selected() == 1
+        t.a.on(Msg.Import)
+        finish(mut t.a)
+        assert std.sys.Fs.exists("$d/lib/Added/Here.JPG")? && t.a.lab.files.len() == 2 && t.a.lab.shelf.groups.is_empty()
+    }
+}
+
+test "photos can stay where they are, and are remembered" {
+    provide { std.sys.Host, Cam, Dark, Well } {
+        let tmp = std.r#test.TempDir.with_prefix("bloom-take")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let t = trip(tmp.path())?
+        let d = t.dir.clone()
+        from_folder(mut t)
+        t.a.take.refer = true
+        t.a.take.name = "Away"
+        t.a.on(Msg.Import)
+        assert !t.a.taking() && !std.sys.Fs.exists("$d/lib/Added")?
+        assert t.a.lab.files.contains("$d/from/New.JPG") && t.a.lab.files.contains("$d/from/Pair.DNG") && !t.a.lab.files.contains("$d/from/Pair.JPG")
+        assert t.a.lab.shelf.groups[0].photos.len() == 3
+        t.a.lab.taken.insert("ABC/L0/001", "$d/from/New.JPG")
+        t.a.lab.save()
+        let again = Lab.new("$d/lib", "$d/state", "$d/out")
+        again.open()
+        assert again.files.contains("$d/from/New.JPG") && again.taken.lookup("ABC/L0/001") == .Some("$d/from/New.JPG")
+    }
+}
+
+test "photos from the Photos app are known again by their number there" {
+    provide { std.sys.Host, Cam, Dark, Well } {
+        let tmp = std.r#test.TempDir.with_prefix("bloom-take")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let t = trip(tmp.path())?
+        let d = t.dir.clone()
+        t.a.take.from = FROM_PHOTOS
+        t.a.take.here = "a:1"
+        let list = lines_of([["2", "a:1", "ok"], ["F", "one", "", "0", "0", "6", "4"], ["F", "two", "", "0", "0", "6", "4"], ["F", "lost", "", "0", "0", "6", "4"]])
+        t.a.arrive(parse_answer(list))
+        assert t.a.selected() == 3
+        // As when the files have come: a pair, one alone, and one that iCloud wouldn't give.
+        t.a.take.running = true
+        t.a.take.given = [("one", 2), ("lost", 0), ("two", 1)]
+        t.a.into = 0
+        t.a.lab.copy_in(["$d/from/Pair.DNG", "$d/from/Pair.JPG", "$d/from/New.JPG"], true)
+        finish(mut t.a)
+        assert t.a.lab.taken.lookup("one") == .Some("$d/lib/Added/Pair.DNG") && t.a.lab.taken.lookup("two") == .Some("$d/lib/Added/New.JPG") && t.a.lab.taken.lookup("lost").is_none()
+        assert t.a.problem.contains("1 photo couldn't be had from Photos") && t.a.importing
+        t.a.take.here = "a:1"
+        t.a.take.from = FROM_PHOTOS
+        t.a.arrive(parse_answer(list))
+        assert t.a.selected() == 1 && t.a.shots[0].saved
+        // The whole library starts with nothing checked.
+        t.a.take.here = "all"
+        t.a.arrive(parse_answer(lines_of([["2", "all", "ok"], ["F", "five", "", "0", "0", "6", "4"]])))
+        assert t.a.shots.len() == 1 && t.a.selected() == 0
+    }
+}
+
+test "shift checks a run, and the library's rows choose where it goes" {
+    provide { std.sys.Host, Cam, Dark, Well } {
+        let tmp = std.r#test.TempDir.with_prefix("bloom-take")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let t = trip(tmp.path())?
+        from_folder(mut t)
+        t.a.on(take_msg(.All { on: false }))
+        t.a.on(take_msg(.Check { at: 1, to: false }))
+        t.a.on(take_msg(.Look { at: 1 }))
+        t.a.on(take_msg(.Look { at: 3 }))
+        t.a.on(take_msg(.Look { at: 1 }))
+        t.a.on(take_msg(.Check { at: 3, to: true }))
+        assert t.a.selected() == 3
+        let folder = t.a.lab.add_group(FOLDER, "2026", [])
+        let album = t.a.lab.add_group(ALBUM, "Best", [])
+        t.a.on(take_msg(.Into { id: album }))
+        assert t.a.promise().1 == "into “Best”."
+        t.a.on(take_msg(.Into { id: folder }))
+        t.a.take.name = "May"
+        t.a.on(Msg.Import)
+        finish(mut t.a)
+        let ix = (t.a.lab.shelf.groups.find_index { g => g.name == "May" }) ?? 99
+        assert t.a.lab.shelf.groups[ix].within == folder && t.a.lab.shelf.groups[ix].photos.len() == 3
+    }
+}

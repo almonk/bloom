@@ -17,7 +17,8 @@ S=[("film","The look of real film","Twenty-five film stocks, from Portra to Tri-
 ("mono","Black and white with real grain","Tri-X, HP5, T-Max, Delta and more.","Highland road"),
 ("navigator","Get right in there","Zoom to every pixel, with a small map of the photo to steer by.","Manarola"),
 ("glass","The Loupe works in Compare too","Check the detail on either photo without leaving the pair.","Castle"),
-("shortcuts","Everything is a key away","Press ? to see every shortcut.","Shutters")]
+("shortcuts","Everything is a key away","Press ? to see every shortcut.","Shutters"),
+("import","Bring photos in from anywhere","Your camera, a memory card, the Photos app or any folder.","Balloons")]
 os.makedirs(OUT+"/Windows only",exist_ok=True); os.makedirs("html",exist_ok=True)
 CSS="""*{margin:0;box-sizing:border-box}html,body{width:1440px;height:900px;overflow:hidden;background:transparent}
 .bg{position:absolute;inset:-170px;background-size:cover;background-position:center;filter:blur(46px) saturate(.9) brightness(.62)}

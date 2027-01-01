@@ -2,13 +2,13 @@
 /// The window's own pictures leave the map out, so it says when to take one of the screen and waits.
 namespace bloom
 
-fn map_pause(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn map_pause(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.write_text("/tmp/gr-places-shots/now", name) ?? ()
     let i: u64 = 0
     while i < 150 && (std.sys.Fs.exists("/tmp/gr-places-shots/now") ?? false) { run_for(mut r, mut a, mut pixels, 100); i += 1 }
 }
 
-pub fn walk_places(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_places(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-places-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     settle(mut r, mut a, mut pixels)

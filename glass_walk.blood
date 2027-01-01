@@ -1,7 +1,7 @@
 /// GR_LABTEST=glass takes the Loupe over Compare and a light table, on the shelf's roll. Pictures go to /tmp/gr-glass-shots.
 namespace bloom
 
-fn glass_at(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str, x: f32, y: f32, path: str) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+fn glass_at(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>, name: str, x: f32, y: f32, path: str) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     Hand.mouse(0, x, y)
     settle(mut r, mut a, mut pixels)
     let from = Hand.us()
@@ -11,7 +11,7 @@ fn glass_at(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<
     let _ = r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-glass-shots/$name.png") })
 }
 
-pub fn walk_glass(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Hand, std.sys.Fs, ui.WindowHost } {
+pub fn walk_glass(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     std.sys.Fs.make_dir_all("/tmp/gr-glass-shots") ?? ()
     a.on(Msg.Dialog { open: false })
     settle(mut r, mut a, mut pixels)

@@ -178,7 +178,10 @@ fn Lab.pump_icons(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool ne
     l.tool_icons.clear()
     let edge = (l.scale * TOOL_EDGE).to_f64().to_u64()
     let big = (l.scale * TOOL_ICON).to_f64().to_u64() + edge * 2
-    for name in TOOL_ICONS { l.tool_icons.push(if Dark.icon(name, big.to_u32(), edge.to_u32(), l.scale, mut pixels) == 1 { sh.upload_image(pixels.view_of()[0..big * big * 4], big, big) } else { ui.ImageId.none() }) }
+    let names: Vec<str> = []
+    for name in TOOL_ICONS { names.push(name.clone()) }
+    for c in l.cameras { names.push(c.icon.clone()) }
+    for name in names { l.tool_icons.push(if Dark.icon(name, big.to_u32(), edge.to_u32(), l.scale, mut pixels) == 1 { sh.upload_image(pixels.view_of()[0..big * big * 4], big, big) } else { ui.ImageId.none() }) }
     l.icons.clear()
     for name in ICONS { l.icons.push(if Dark.icon(name, px.to_u32(), 0u32, l.scale, mut pixels) == 1 { sh.upload_image(pixels.view_of()[0..px * px * 4], px, px) } else { ui.ImageId.none() }) }
     true

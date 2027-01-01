@@ -96,6 +96,10 @@ int32_t lab_icon(const uint8_t *n, size_t nn, uint32_t px, uint32_t edge, float 
     CGImageSourceRef src = u ? CGImageSourceCreateWithURL((__bridge CFURLRef)u, NULL) : NULL;
     CGImageRef im = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
     if (src) CFRelease(src);
+    if ([str(n, nn) isEqual:@"app-photos"]) { // the Photos app's own, which everyone knows
+        NSRect r = NSMakeRect(0, 0, 128, 128);
+        im = CGImageRetain([[NSWorkspace.sharedWorkspace iconForFile:@"/System/Applications/Photos.app"] CGImageForProposedRect:&r context:nil hints:nil]);
+    }
     if (!im) return 0;
     size_t row = (size_t)px * 4;
     CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -545,7 +549,8 @@ uint64_t lab_info(const uint8_t *p, size_t pn, uint8_t *out, size_t cap) {
     if (mm) [a addObject:[NSString stringWithFormat:@"%.0f mm", mm.doubleValue]];
     double w = [d[(id)kCGImagePropertyPixelWidth] doubleValue], h = [d[(id)kCGImagePropertyPixelHeight] doubleValue];
     if ([d[(id)kCGImagePropertyOrientation] intValue] >= 5) { double x = w; w = h; h = x; }
-    const char *u = [NSString stringWithFormat:@"%.0f|%.0f|%@", w, h, [a componentsJoinedByString:@"    "]].UTF8String; size_t n = strlen(u);
+    NSString *taken = [e[(id)kCGImagePropertyExifDateTimeOriginal] description] ?: @"";
+    const char *u = [NSString stringWithFormat:@"%.0f|%.0f|%@|%@", w, h, [a componentsJoinedByString:@"    "], taken].UTF8String; size_t n = strlen(u);
     if (n > cap) return 0;
     memcpy(out, u, n); return n;
 }
