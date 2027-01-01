@@ -112,6 +112,12 @@ test "grid tiles report the photo under the ring" {
         let tile = spot(w, ui.key("root").child("lab").child("main").child("grid").child("rows").index(0).index(2).child("p"))
         hover(mut w, mut d, tile.x + tile.w * 0.2, tile.y + tile.h * 0.6)
         if d.lab.loupe_spot() is .Some(s) { assert s.at == 2 && close_to(s.x, 0.2, 0.01) && close_to(s.y, 0.6, 0.01) } else { assert false }
+        // Past the photos there is nothing under the ring, and so nothing to right-click.
+        let rows = spot(w, ui.key("root").child("lab").child("main").child("grid").child("rows"))
+        hover(mut w, mut d, rows.x + rows.w - 2.0, tile.y + tile.h * 0.6)
+        assert d.lab.loupe.seat == GRID_GAP && d.lab.loupe_spot().is_none()
+        hover(mut w, mut d, tile.x + tile.w * 0.5, tile.y + tile.h * 0.5)
+        if d.lab.loupe_spot() is .Some(s) { assert s.at == 2 } else { assert false }
     }
 }
 
