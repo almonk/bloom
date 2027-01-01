@@ -140,7 +140,7 @@ fn draw_depth(l: Lab, mut v: ui.View<Msg>) {
     let light = v.style(ui.Style { bg: .Some(glint(v, 0.13)) })
     let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.42), to: shade(0.0), vertical: true }) })
     let right = v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.26), to: shade(0.0) }) })
-let (w, h) = (v.vp().w, v.vp().h)
+    let (w, h) = (v.vp().w, v.vp().h)
     let (vw, vh) = l.viewer_in(w, h)
     let x = l.viewer_x()
     // Before there are photos there is no panel. The browser's bar comes first when it is on its own.
@@ -151,7 +151,7 @@ let (w, h) = (v.vp().w, v.vp().h)
     v.stack("depth", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) { mut v =>
         v.stack("over", ui.Box { w: .Fixed(w), h: .Fixed(h), style: over }) { mut v =>
             v.rect("bar", ui.Box { h: .Fixed(1.0), style: light })
-            if l.full { return }
+            if l.full || l.on_map() { return } // the map lies over where they would fall, and its bars stand as high as the toolbar
             v.col("top", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top } }) { mut v => v.rect("r", ui.Box { w: .Fixed(vw), h: .Fixed(7.0), style: down }) }
             if x > 0.0 { v.col("lft", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top } }) { mut v => v.rect("r", ui.Box { w: .Fixed(5.0), h: .Fixed(vh), style: right }) } }
         }

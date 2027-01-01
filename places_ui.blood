@@ -1,7 +1,7 @@
 /// Places on screen: the bar over the map, the bar under it, and what floats on it.
 namespace bloom
 
-const MAP_BAR: f32 = 31.0
+const MAP_BAR: f32 = STATUS_H
 const MAP_FOOT: f32 = 33.0
 const FOUND_W: f32 = 300.0
 const MAP_SLIDE: f32 = 118.0

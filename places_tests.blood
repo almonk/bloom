@@ -96,6 +96,7 @@ test "the bars around the map line up with where the map is laid" {
                 w.step_with(d, mut sh, ui.OutlineText {}, show)
                 let page = ui.key("root").child("lab").child("main").child("world")
                 let sea = spot(w, page.child("sea"))
+                assert w.rect_of(ui.key("root").child("depth").child("over").child("top")).is_none() // no shadow on its bar
                 let r = d.lab.map_rect()
                 assert near_enough(sea.x, r.x) && near_enough(sea.y, r.y) && near_enough(sea.w, r.w) && near_enough(sea.h, r.h)
                 let strip = spot(w, ui.key("root").child("floats").child("over").child("strip").child("face"))
