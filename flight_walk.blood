@@ -75,6 +75,44 @@ pub fn walk_flight(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixel
     a.on(lab_msg(LabMsg.Grid))
     film(mut r, mut a, mut pixels, "3-zoomed-back")
     wrong(a.lab.seat().is_some(), "the grid didn't scroll to the photo")
+    if a.lab.photos.len() > 300 { long_grid(mut r, mut a, mut pixels) }
     Cam.log("flight: finished")
     a.quit = true
+}
+
+/// Hundreds of photos are one list: the wheel, the arrows and the size slider, with the frames timed.
+fn long_grid(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    let n = a.lab.photos.len()
+    a.on(lib_msg(.Size { w: 160.0, done: true }))
+    a.on(lab_msg(LabMsg.Step { by: -a.lab.focus.to_i64() }))
+    settle(mut r, mut a, mut pixels)
+    wrong(a.lab.reel.eye == 0, "the first photo isn't at the top")
+    flight_shot(mut r, "4-long-top")
+    let worst: u64 = 0
+    let from = Hand.us()
+    let last = from
+    for k in 0..90u64 {
+        spin(mut r, ui.key("window").child("root").child("lab").child("main").child("grid"), 60.0)
+        let _ = turn(mut r, mut a, false)
+        let drawn = Hand.us()
+        after_turn(mut r, mut a, mut pixels)
+        let now = Hand.us()
+        if now - last > 25000 { Cam.log("long grid: turn $k took ${(now - last) / 1000} ms, ${(drawn - last) / 1000} of it drawing, at ${a.lab.reel.from} to ${a.lab.reel.to}") }
+        worst = std.num.max(worst, now - last)
+        last = now
+    }
+    Cam.log("long grid: $n photos, 90 turns of the wheel in ${(last - from) / 1000} ms, longest ${worst / 1000} ms, now at ${a.lab.reel.eye}")
+    wrong(a.lab.reel.eye > 60, "the wheel didn't move the grid")
+    flight_shot(mut r, "5-long-at-once")
+    settle(mut r, mut a, mut pixels)
+    flight_shot(mut r, "6-long-settled")
+    let eye = a.lab.reel.eye
+    a.on(lib_msg(.Size { w: 220.0, done: true }))
+    settle(mut r, mut a, mut pixels)
+    wrong(a.lab.seats.any { s => s.at == eye }, "larger pictures lost the place")
+    flight_shot(mut r, "7-long-larger")
+    a.on(lab_msg(LabMsg.Step { by: n.to_i64() - 1 - a.lab.focus.to_i64() }))
+    settle(mut r, mut a, mut pixels)
+    wrong(a.lab.seat().is_some() && a.lab.reel.to == n, "the last photo isn't in sight")
+    flight_shot(mut r, "8-long-last")
 }

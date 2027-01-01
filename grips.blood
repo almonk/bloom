@@ -1,7 +1,7 @@
-/// The edges that can be pulled: the panel's right side, and the top of the bar over the filmstrip.
+/// The edges that can be pulled: the panel's right side, and the top of the bar over the filmstrip, and the top of Import's columns.
 namespace bloom
 
-@derive(Copy, std.Eq) pub enum Grip { None, Side, Strip }
+@derive(Copy, std.Eq) pub enum Grip { None, Side, Strip, Cols }
 @derive(Copy, std.Eq) pub enum PullKind { Start, Move, End, Usual }
 
 /// How far from an edge the pointer still takes hold of it. Less than the gap around the bar's buttons.
@@ -9,7 +9,7 @@ const GRIP_REACH: f32 = 4.0
 
 /// Where the edge is now: how far across the window, or down it. None when there is no such edge on screen.
 pub fn Lab.edge_at(l: Lab, edge: Grip) -> Option<f32> {
-    if l.veiled { return if edge == .Side { .Some(l.side_w()) } else { .None } }
+    if l.veiled { return match edge { .Side => .Some(l.side_w()), .Cols if l.cols => .Some(l.win_h - l.cols_h - 1.0), _ => .None } }
     if !l.problem.is_empty() || l.files.is_empty() { return .None }
     match edge {
         .Side => if l.viewer_x() > 0.0 { .Some(l.viewer_x() - 1.0) } else { .None }
@@ -17,7 +17,7 @@ pub fn Lab.edge_at(l: Lab, edge: Grip) -> Option<f32> {
             let none = l.photos.is_empty() || (l.filter == PROJECTS && !l.exporting && !l.cropping)
             if none || (!l.exporting && ((l.grid && !l.at_table()) || l.bare || l.full)) { .None } else { .Some(l.win_h - l.strip_h() - STATUS_H - 1.0) }
         }
-        .None => .None
+        .Cols | .None => .None
     }
 }
 
@@ -38,6 +38,10 @@ pub fn Lab.pull(mut l: Lab, edge: Grip, how: PullKind, at: f32) {
     let to = at - l.pull_off
     if edge == .Side {
         l.panel_w = if how == .Usual { PANEL_W } else { std.f32.round(std.num.max(std.num.min(std.num.min(to, PANEL_MOST), l.win_w - MAIN_LEAST), PANEL_LEAST)) }
+    } else if edge == .Cols {
+        l.cols_h = if how == .Usual { COLS_USUAL } else { std.f32.round(std.f32.clamp(l.win_h - to - 1.0, COLS_LEAST, std.num.min(COLS_MOST, std.num.max(l.win_h - 400.0, COLS_LEAST)))) }
+        if how == .Usual { l.pulling = .None }
+        return
     } else { l.strip_w = if how == .Usual { 88.0 } else { l.strip_for(to) } }
     if how == .Usual { l.pulling = .None; l.unsaved = true }
     l.show_focus()
@@ -70,6 +74,13 @@ fn draw_grips(l: Lab, mut v: ui.View<Msg>) {
                     v.on_input(|move e| l.grip_hears(e, .Strip))
                 }
             }
+            if l.edge_at(.Cols) is .Some(y) {
+                let x = l.side_w() + 1.0
+                v.col("cols", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: std.num.max(y - GRIP_REACH, 0.0f32) } }) { mut v =>
+                    v.rect("grip", ui.Box { w: .Fixed(std.num.max(w - x - AIM_W - 1.0, 1.0f32)), h: .Fixed(GRIP_REACH * 2.0 + 1.0) })
+                    v.on_input(|move e| l.grip_hears(e, .Cols))
+                }
+            }
             if l.edge_at(.Side) is .Some(x) {
                 v.col("side", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x - GRIP_REACH, top: TOOLBAR_H } }) { mut v =>
                     v.rect("grip", ui.Box { w: .Fixed(GRIP_REACH * 2.0 + 1.0), h: .Fixed(std.num.max(h - TOOLBAR_H, 1.0f32)) })
@@ -86,6 +97,6 @@ pub fn Lab.point(mut l: Lab, mut sh: ui.Window) needs { ui.WindowHost } {
     if l.pulling != .None && l.edge_at(l.pulling).is_none() { l.pulling = .None }
     let now = if l.pulling != .None { l.pulling } else { l.grip }
     if now == .None && l.pointed == .None { return }
-    let _ = sh.set_cursor(if now == .Side { ui.PointerCursor.ResizeEW } else if now == .Strip { ui.PointerCursor.ResizeNS } else { ui.PointerCursor.Default })
+    let _ = sh.set_cursor(if now == .Side { ui.PointerCursor.ResizeEW } else if now != .None { ui.PointerCursor.ResizeNS } else { ui.PointerCursor.Default })
     l.pointed = now
 }

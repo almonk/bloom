@@ -90,3 +90,26 @@ test "edges are only there when what they size is" {
         assert l.edge_at(.Strip).is_none()
     }
 }
+
+test "the line over Import's columns is an edge like the others, within limits" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let l = d.lab
+        l.win_h = 880.0
+        assert l.edge_at(.Cols).is_none()
+        l.veiled = true
+        assert l.edge_at(.Cols).is_none() && l.edge_at(.Strip).is_none()
+        l.cols = true
+        assert l.edge_at(.Cols) == .Some(880.0 - COLS_USUAL - 1.0)
+        l.pull(.Cols, .Start, 705.0)
+        l.pull(.Cols, .Move, 645.0)
+        assert l.cols_h == COLS_USUAL + 60.0
+        l.pull(.Cols, .Move, 20.0)
+        assert l.cols_h == COLS_MOST
+        l.pull(.Cols, .Move, 879.0)
+        assert l.cols_h == COLS_LEAST
+        l.pull(.Cols, .End, 879.0)
+        l.pull(.Cols, .Usual, 700.0)
+        assert l.cols_h == COLS_USUAL && l.pulling == .None
+    }
+}

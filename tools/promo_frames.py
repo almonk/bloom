@@ -18,7 +18,13 @@ S=[("film","The look of real film","Twenty-five film stocks, from Portra to Tri-
 ("navigator","Get right in there","Zoom to every pixel, with a small map of the photo to steer by.","Manarola"),
 ("glass","The Loupe works in Compare too","Check the detail on either photo without leaving the pair.","Castle"),
 ("shortcuts","Everything is a key away","Press ? to see every shortcut.","Shutters"),
-("import","Bring photos in from anywhere","Your camera, a memory card, the Photos app or any folder.","Balloons")]
+("import","Bring photos in from anywhere","Your camera, a memory card, the Photos app or any folder.","Balloons"),
+("import-camera","Plug in your GR","New photos are checked already. The ones you have are left alone.","Jetty"),
+("import-photos","Straight from the Photos app","Pick an album, or a few favourites. Your Photos library stays as it is.","Black sand"),
+("import-card","Or from a memory card","Everything on it at once, sorted into a project for each day.","Hoodoos"),
+("import-large","Look before you import","Double-click any photo to see it large.","Fjord"),
+("import-list","See it as a list","Names, dates and sizes, line by line.","Canyon"),
+("import-light","At home in the light","Import follows the brightness you choose.","Blue lagoon")]
 os.makedirs(OUT+"/Windows only",exist_ok=True); os.makedirs("html",exist_ok=True)
 CSS="""*{margin:0;box-sizing:border-box}html,body{width:1440px;height:900px;overflow:hidden;background:transparent}
 .bg{position:absolute;inset:-170px;background-size:cover;background-position:center;filter:blur(46px) saturate(.9) brightness(.62)}

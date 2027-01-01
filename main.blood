@@ -39,7 +39,6 @@ extern service Cam {
     fn reveal(path: [u8]) = "gr_reveal"
 }
 
-const PAGE: u64 = 80
 const THUMB: u64 = 480 // the long side, in pixels
 const MAX_THUMBS: u64 = 2
 const MAX_COPIES: u64 = 2
@@ -58,7 +57,7 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq)
-pub enum ThumbState { Waiting, Loading, OnDisk, Shown, Failed }
+pub enum ThumbState { Waiting, Loading, Away, OnDisk, Shown, Failed } // Away: in a file, but too far down the list to keep in memory
 
 pub struct Thumb { path: str, state: ThumbState = .Waiting, req: u32 = 0, image: ui.ImageId, shape: f32 = 1.5 }
 
@@ -86,7 +85,6 @@ pub struct App {
     listing_on: bool = false
     tries: u64 = 0
     ticks: u64 = 0
-    page: u64 = 0
     thumbs: Vec<Thumb> = []
     stale: Vec<ui.ImageId> = []
     format: Format = .Both
@@ -134,14 +132,11 @@ fn App.fail(mut a: App, move why: str) needs { Cam } {
     if !a.fake && !a.usb { Cam.ble_set_ap(0); Cam.wifi_leave() }
 }
 
-fn App.pages(a: App) -> u64 { (a.shots.len() + PAGE - 1) / PAGE }
-
-fn App.open_page(mut a: App, page: u64) needs { Well, std.sys.Fs } {
-    a.close_page()
-    a.page = page
-    let first = page * PAGE
-    let last = std.num.min(first + PAGE, a.shots.len())
-    for pos in first..last {
+/// Lists the previews of all the photos. Those near what shows are fetched.
+fn App.open_thumbs(mut a: App) needs { Well, std.sys.Fs } {
+    a.close_thumbs()
+    a.take.reel = Reel { high: a.take.reel.high, want: 0, pin: true }
+    for pos in 0..a.shots.len() {
         let s = a.shots[pos].clone()
         let cache = a.cache
         if a.take.from != FROM_CAMERA {
@@ -155,7 +150,7 @@ fn App.open_page(mut a: App, page: u64) needs { Well, std.sys.Fs } {
         let base = s.base
         let size = s.size_of(s.preview_file())
         let path = if size > 0 { "$cache/$st-$dir-$base-$size.jpg" } else { "$cache/wifi-$st-$dir-$base.jpg" }
-        let state: ThumbState = if file_exists(path) { .OnDisk } else { .Waiting }
+        let state: ThumbState = if file_exists(path) { .Away } else { .Waiting }
         a.thumbs.push(Thumb { path, state, image: ui.ImageId.none() })
     }
 }
@@ -228,6 +223,32 @@ fn App.step_listing(mut a: App) needs { Cam, Well, std.sys.Fs } {
     if a.storages.is_empty() { a.finish_listing() }
 }
 
+/// The previews near what shows, and first those that do show.
+fn App.near_thumbs(a: App) -> Vec<u64> {
+    let n = a.thumbs.len()
+    let (from, to) = (std.num.min(a.take.reel.from, n), std.num.min(a.take.reel.to, n))
+    let eye = std.num.clamp(a.take.reel.eye, from, to)
+    let out: Vec<u64> = []
+    for i in eye..to { out.push(i) }
+    for i in from..eye { out.push(i) }
+    out
+}
+
+/// Some of the previews near what shows are still to come.
+fn App.thumbs_due(a: App) -> bool { a.near_thumbs().any { i => a.thumbs[i].state != .Shown && a.thumbs[i].state != .Failed } }
+
+/// Keeps memory for the pictures near what shows. The others stay in their files.
+fn App.park_thumbs(mut a: App) {
+    for i in 0..a.thumbs.len() {
+        if i + 80 >= a.take.reel.from && i < a.take.reel.to + 80 { continue }
+        if a.thumbs[i].state == .OnDisk { a.thumbs[i].state = .Away }
+        if a.thumbs[i].state != .Shown { continue }
+        a.stale.push(a.thumbs[i].image)
+        a.thumbs[i].image = ui.ImageId.none()
+        a.thumbs[i].state = .Away
+    }
+}
+
 fn App.step_thumbs(mut a: App) needs { Cam, Well } {
     let loading: u64 = 0
     let camera = a.take.from == FROM_CAMERA
@@ -236,15 +257,16 @@ fn App.step_thumbs(mut a: App) needs { Cam, Well } {
         let st = Cam.http_state(a.thumbs[i].req)
         if st == 0 { loading += 1 }
         if st == 1 { a.thumbs[i].state = .OnDisk }
-        if st != 0 && a.take.from == FROM_PHOTOS { a.learn_name(a.page * PAGE + i, a.thumbs[i].req) }
+        if st != 0 && a.take.from == FROM_PHOTOS { a.learn_name(i, a.thumbs[i].req) }
         if st < 0 { a.thumbs[i].state = .Failed }
     }
+    a.park_thumbs()
     // Copies matter more than previews, so previews wait while an import runs.
     if a.active_jobs() > 0 { return }
-    for i in 0..a.thumbs.len() {
+    for i in a.near_thumbs() {
         if loading >= (if camera { MAX_THUMBS } else { 8u64 }) { return }
         if a.thumbs[i].state != .Waiting { continue }
-        let s = a.shots[a.page * PAGE + i].clone()
+        let s = a.shots[i].clone()
         a.thumbs[i].req = if !camera { Well.thumb(a.take.from.to_i64().to_i32(), s.id, a.thumbs[i].path, THUMB.to_u32()) } else { Cam.http_get(photo_url(s, s.preview_file(), true), a.thumbs[i].path, 2) }
         a.thumbs[i].state = .Loading
         loading += 1
@@ -439,7 +461,7 @@ fn App.step_connection(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
 
 fn App.reset(mut a: App) needs { Well } {
     a.roll.clear()
-    if a.take.from == FROM_CAMERA { a.close_page(); a.shots.clear(); a.page = 0; a.take.at = 0 }
+    if a.take.from == FROM_CAMERA { a.close_thumbs(); a.shots.clear(); a.take.at = 0 }
     a.jobs.clear()
     a.storages = ["sd1", "in"]
     a.listing_on = false
@@ -474,7 +496,7 @@ fn App.on(mut a: App, msg: Msg) needs { Cam, Dark, Well, std.sys.Fs } {
                 let cache = a.cache
                 if !a.taking() { Well.wipe("$cache/Import"); a.take.named = false; a.take.to = TO_NEW; a.take.within = 0; a.take.view = 0; a.go_to(if a.camera_on() { FROM_CAMERA } else if a.take.from == FROM_PHOTOS { FROM_PHOTOS } else { FROM_MAC }, "") }
             }
-            if !open && !a.taking() { a.close_page() }
+            if !open && !a.taking() { a.close_thumbs() }
             a.importing = open
             a.lab.veiled = open
             a.lab.loupe.covered = a.help || a.settings || open
@@ -550,12 +572,14 @@ fn draw(a: App, mut v: ui.View<Msg>) {
 // ------------------------------------------------------------------ Loop
 
 fn upload_thumbs(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, ui.WindowHost } {
-    if a.stale.is_empty() && a.take.big.state != .OnDisk && !(a.thumbs.any { t => t.state == .OnDisk }) { return }
+    let fresh = a.near_thumbs()
+    fresh.retain { i => a.thumbs[i].state == .OnDisk || a.thumbs[i].state == .Away }
+    fresh.truncate(12) // a few each turn, so scrolling stays smooth
+    if a.stale.is_empty() && a.take.big.state != .OnDisk && fresh.is_empty() { return }
     r.with_window(ui.app.MAIN, |mut sh| {
         for id in a.stale { sh.release_image(id) }
         a.stale.clear()
-        for i in 0..a.thumbs.len() {
-            if a.thumbs[i].state != .OnDisk { continue }
+        for i in fresh {
             let size = Cam.thumb(a.thumbs[i].path, mut pixels, THUMB.to_u32(), THUMB.to_u32()).to_i64().to_u64()
             let w = size >> 16
             let h = size & 0xffff
@@ -586,7 +610,7 @@ fn autotest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut step: u64) n
         if a.ticks % 10 == 0 { r.with_window(ui.app.MAIN, |mut sh| { let _ = sh.screenshot("/tmp/gr-autotest-fail.png") }); a.quit = true }
         return
     }
-    if step == 1 && a.phase == .Ready && !(a.thumbs.any { t => t.state == .Waiting || t.state == .Loading || t.state == .OnDisk }) {
+    if step == 1 && a.phase == .Ready && !a.thumbs_due() {
         let n: u64 = if a.fake || a.usb { 6 } else { 1 }
         a.take.to = 0
         a.on(take_msg(.All { on: false }))
@@ -779,11 +803,11 @@ fn turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, small: bool) -> bool
 fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, std.sys.Fs, ui.WindowHost } {
     upload_thumbs(mut r, mut a, mut pixels)
     let more = false
-    if (a.lab.grid || a.lab.left == 2) && r.find_slot(ui.app.MAIN) is .Some(ix) {
+    if (a.lab.grid || a.lab.left == 2 || a.importing) && r.find_slot(ui.app.MAIN) is .Some(ix) {
         if r.take_slot(ix) is .Some(slot) {
             let root = ui.key("window").child("root")
-            if a.lab.grid { let _ = a.lab.note_seats(mut slot.session.scene, root) }
             more = a.lab.note_folds(slot.session.scene, root)
+            if a.importing { if a.note_take(mut slot.session.scene, root) { more = true } } else if a.lab.grid { if a.lab.note_seats(mut slot.session.scene, root) { more = true } }
             r.restore_slot(ix, move slot)
         }
     }
@@ -795,6 +819,8 @@ fn after_turn(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Ve
     if a.lab.watch_map() { r.invalidate(ui.app.MAIN) }
     let copying = a.lab.bringing.on
     let ours = a.lab.bringing.ours
+    let cols = a.importing && a.has_columns()
+    if a.lab.cols != cols { a.lab.cols = cols; r.invalidate(ui.app.MAIN) }
     if a.lab.watch_files(!a.help && !a.settings, a.importing) { r.invalidate(ui.app.MAIN) }
     if copying && !a.lab.bringing.on && ours { a.finish_take(0); r.invalidate(ui.app.MAIN) }
     // Dropped photos are shown once they are in, unless the camera is still being copied from.
@@ -840,6 +866,7 @@ pub fn main() -> u8 {
             if Cam.is_labtest() == 5 { walk_loupe(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 15 { walk_promo(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 14 { walk_glass(mut r, mut a, mut pixels); break }
+            if Cam.is_labtest() == 19 { walk_promo_import(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 18 { walk_import(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 17 { walk_places(mut r, mut a, mut pixels); break }
             if Cam.is_labtest() == 16 { walk_fold(mut r, mut a, mut pixels); break }

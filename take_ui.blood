@@ -5,6 +5,8 @@ const PANE_HEAD: f32 = 24.0
 const SOURCE_H: f32 = 30.0
 const COL_W: f32 = 186.0
 const COL_ROW: f32 = 20.0
+const TAKE_GAP: f32 = 14.0
+const LINE_H: f32 = 30.0
 const AIM_W: f32 = 284.0
 const AIM_LABEL: f32 = 84.0
 
@@ -42,6 +44,12 @@ fn check_line(mut v: ui.View<Msg>, label: str, on: bool, off: bool, msg: Msg) {
     }
 }
 
+/// The chosen line of a side list, as the library's own list has it.
+fn chosen_row(mut v: ui.View<Msg>) -> ui.StyleId {
+    let more = std.num.max(-setting(v), 0.0f32) * 20.0 // so it still stands out on black
+    plate(mut v, 4.0, shift(0x585858, more), shift(0x4a4a4a, more), 0x202020)
+}
+
 /// The sources, over the library they go into.
 fn draw_sources(a: App, mut v: ui.View<Msg>) {
     let busy = a.taking()
@@ -58,9 +66,9 @@ fn draw_sources(a: App, mut v: ui.View<Msg>) {
         for i in 0..rows.len() {
             let s = rows[i]
             let on = s.kind == a.take.from && s.card == a.take.card
-            let bar = if on { plate(mut v, 4.0, 0x5a6d83, 0x43536a, 0x1a222c) } else { v.style(ui.Style { radius: 4.0, hover_bg: .Some(glint(v, 0.05)), bg: .Some(ui.Color.clear()) }) }
-            let ink = raw_style(mut v, 12.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if on { 0xffffff } else { pen_over(0xd0d0d0, 0x202020, sunken(v, 0x202020)) })
-            let num = raw_style(mut v, 10.5, ui.FACE_TABULAR_MONO, if on { 0xd8e2ee } else { pen_over(FAINT, 0x202020, sunken(v, 0x202020)) })
+            let bar = if on { chosen_row(mut v) } else { v.style(ui.Style { radius: 4.0, hover_bg: .Some(glint(v, 0.05)), bg: .Some(ui.Color.clear()) }) }
+            let ink = raw_style(mut v, 12.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { pen_on(v, WHITE, 0x515151) } else { pen_over(0xd0d0d0, 0x202020, sunken(v, 0x202020)) })
+            let num = raw_style(mut v, 10.5, ui.FACE_TABULAR_MONO, if on { pen_on(v, 0xc8c8c8, 0x515151) } else { pen_over(FAINT, 0x202020, sunken(v, 0x202020)) })
             v.row_ix(i, ui.Box { h: .Fixed(SOURCE_H), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
                 v.stack("r", ui.Box { h: .Fill, style: bar }) { mut v =>
                     v.row("c", ui.Box { h: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: 4.0, right: 8.0 } }) { mut v =>
@@ -91,7 +99,7 @@ fn draw_homes(a: App, mut v: ui.View<Msg>) {
                 if r.head { v.row_ix(i, ui.Box { h: .Fixed(ROW_H), align: .End, pad: ui.Insets { left: 12.0, bottom: 4.0 } }) { mut v => carved(mut v, "t", r.label, .Fill, 10.5, ui.FACE_SEMIBOLD, .Left, 0x8e8e8e) }; continue }
                 let ok = r.filter == GROUP && (holds_photos(r.kind) || r.kind == FOLDER) && !a.taking()
                 let on = r.filter == GROUP && (a.take.to == r.group || (a.take.to == TO_NEW && !a.take.split && a.take.within == r.group))
-                let bar = if on { plate(mut v, 4.0, 0x585858, 0x4a4a4a, 0x202020) } else { v.style(ui.Style { radius: 4.0 }) }
+                let bar = if on { chosen_row(mut v) } else { v.style(ui.Style { radius: 4.0 }) }
                 let faint = v.style(ui.Style { opacity: if r.filter == GROUP && (holds_photos(r.kind) || r.kind == FOLDER) { 1.0 } else { 0.38 } })
                 let name = raw_style(mut v, 11.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { pen_on(v, WHITE, 0x515151) } else { pen(v, 0xc8c8c8) })
                 let num = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(rgb(pen(v, if on { 0xc8c8c8 } else { FAINT }))) })
@@ -123,7 +131,7 @@ fn draw_homes(a: App, mut v: ui.View<Msg>) {
 fn Shot.file_name(s: Shot) -> str { let f = s.preview_file(); if f.is_empty() { s.base.clone() } else { f } }
 
 fn draw_take_tile(a: App, mut v: ui.View<Msg>, i: u64, long: f32, high: f32) {
-    let at = a.page * PAGE + i
+    let at = i
     let s = a.shots[at]
     let t = a.thumbs[i]
     let (w, h) = small_size(t.shape, long, long)
@@ -151,26 +159,64 @@ fn draw_take_tile(a: App, mut v: ui.View<Msg>, i: u64, long: f32, high: f32) {
     }
 }
 
-fn draw_take_grid(a: App, mut v: ui.View<Msg>, wide: f32) {
+/// The rows of pictures: how many in each, how large, and where each row begins. In the list every photo is a row.
+fn App.take_plan(a: App, wide: f32) -> (u64, f32, Vec<f32>) {
+    let n = a.thumbs.len()
+    let highs: Vec<f32> = []
+    if a.take.view == 1 { for _ in 0..n { highs.push(LINE_H) }; return (1, 0.0, tops_of(highs, 0.0)) }
     let gap: f32 = 18.0
     let room = wide - 40.0
     let cols = std.num.max(((room + gap) / (a.take.size + gap)).to_f64().to_u64(), 1)
     let w = std.f32.floor((room - gap * (cols - 1).to_f64().to_f32()) / cols.to_f64().to_f32())
-    v.col("rows", ui.Box { gap: 14.0 }) { mut v =>
-        for r in 0..(a.thumbs.len() + cols - 1) / cols {
-            let to = std.num.min((r + 1) * cols, a.thumbs.len())
-            let high: f32 = 0.0
-            for i in r * cols..to { high = std.num.max(high, small_size(a.thumbs[i].shape, w, w).1) }
-            v.row_ix(r, ui.Box { gap }) { mut v => for i in r * cols..to { draw_take_tile(a, mut v, i, w, high) } }
+    for r in 0..(n + cols - 1) / cols {
+        let high: f32 = 0.0
+        for i in r * cols..std.num.min((r + 1) * cols, n) { high = std.num.max(high, small_size(a.thumbs[i].shape, w, w).1) }
+        highs.push(high + 24.0)
+    }
+    (cols, w, tops_of(highs, TAKE_GAP))
+}
+
+/// Brings the photo looked at into sight.
+fn Take.show(mut t: Take) { t.reel.want = t.at; t.reel.pin = false; t.reel.tries = 0 }
+
+/// Notes which photos show, and scrolls to one when that was asked for. True when the window has to be drawn again.
+fn App.note_take(mut a: App, mut w: ui.Scene<Msg>, root: ui.Id) -> bool {
+    let n = a.thumbs.len()
+    if n == 0 { return false }
+    if a.take.view == 2 { let at = a.take.at; a.take.reel.from = if at > 8 { at - 8 } else { 0 }; a.take.reel.eye = at; a.take.reel.to = std.num.min(at + 9, n); return false }
+    let list = root.child("lab").child("main").child("body").child("browser").child("grid")
+    let view = w.rect_of(list) ?? return false
+    let (cols, _, tops) = a.take_plan(view.w)
+    let (pad, gap) = if a.take.view == 1 { (8.0f32, 0.0f32) } else { (18.0f32, TAKE_GAP) }
+    let more = a.take.reel.turn(mut w, list, pad, tops, gap, if a.take.reel.want == NOWHERE { NOWHERE - 1 } else { a.take.reel.want / cols })
+    let (x, y) = a.take.reel.rows(tops)
+    a.take.reel.from = x * cols
+    a.take.reel.to = std.num.min(y * cols, n)
+    a.take.reel.eye = a.take.reel.top_row(tops, pad) * cols
+    more
+}
+
+fn draw_take_grid(a: App, mut v: ui.View<Msg>, wide: f32) {
+    let (cols, w, tops) = a.take_plan(wide)
+    let (from, to) = a.take.reel.rows(tops)
+    v.col("rows", ui.Box { gap: TAKE_GAP }) { mut v =>
+        room_above(mut v, tops, TAKE_GAP, from)
+        for r in from..to {
+            let high = tops[r + 1] - tops[r] - TAKE_GAP - 24.0
+            v.row_ix(r, ui.Box { gap: 18.0 }) { mut v => for i in r * cols..std.num.min((r + 1) * cols, a.thumbs.len()) { draw_take_tile(a, mut v, i, w, high) } }
         }
+        room_below(mut v, tops, TAKE_GAP, to)
     }
 }
 
 /// A line for each photo, with what there is to know before it is here.
 fn draw_take_list(a: App, mut v: ui.View<Msg>, wide: f32) {
+    let (_, _, tops) = a.take_plan(wide)
+    let (from, to) = a.take.reel.rows(tops)
     v.col("rows", ui.Box {}) { mut v =>
-        for i in 0..a.thumbs.len() {
-            let at = a.page * PAGE + i
+        room_above(mut v, tops, 0.0, from)
+        for i in from..to {
+            let at = i
             let s = a.shots[at]
             let t = a.thumbs[i]
             let here = at == a.take.at
@@ -178,7 +224,7 @@ fn draw_take_list(a: App, mut v: ui.View<Msg>, wide: f32) {
             let bar = v.style(ui.Style { radius: 3.0, bg: .Some(if here { rgb(0x4d647f) } else if i % 2 == 0 { rgb(bed(v, 0x1f1f1f)) } else { ui.Color.clear() }) })
             let ink = raw_style(mut v, 11.5, ui.FACE_REGULAR, if here { 0xffffff } else { pen_at(v, if counts { 0xd0d0d0 } else { 0x7c7c7c }) })
             let dim = raw_style(mut v, 11.0, ui.FACE_REGULAR, if here { 0xd4dfec } else { pen_at(v, 0x8c8c8c) })
-            v.row_ix(i, ui.Box { h: .Fixed(30.0), align: .Center, gap: 9.0, pad: ui.Insets.xy(8.0, 0.0), style: bar }) { mut v =>
+            v.row_ix(i, ui.Box { h: .Fixed(LINE_H), align: .Center, gap: 9.0, pad: ui.Insets.xy(8.0, 0.0), style: bar }) { mut v =>
                 v.stack("check", ui.Box { w: .Fixed(18.0), h: .Fill }) { mut v => v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => check_mark(mut v, s.selected && counts, !counts) } }
                 v.on_input(|move e| match e.kind { .Down { button, .. } => if button == .Left { .Send(take_msg(.Check { at, to: e.mods.shift })) } else { .Take }, _ => .Pass })
                 v.row("rest", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 9.0 }) { mut v =>
@@ -195,6 +241,7 @@ fn draw_take_list(a: App, mut v: ui.View<Msg>, wide: f32) {
                 v.on_input(|move e| match e.kind { .Down { button, clicks } => if button != .Left { .Take } else { .Send(take_msg(if clicks >= 2 { TakeMsg.Open { at } } else { TakeMsg.Look { at } })) }, _ => .Pass })
             }
         }
+        room_below(mut v, tops, 0.0, to)
     }
 }
 
@@ -203,7 +250,7 @@ fn draw_take_one(a: App, mut v: ui.View<Msg>, wide: f32, high: f32) {
     let at = a.take.at
     if at >= a.shots.len() { return }
     let b = a.take.big
-    let i = at - a.page * PAGE
+    let i = at
     let (image, shape) = if b.state == .Shown { (b.image, b.shape) } else if i < a.thumbs.len() && a.thumbs[i].state == .Shown { (a.thumbs[i].image, a.thumbs[i].shape) } else { (ui.ImageId.none(), 1.5f32) }
     let (w, h) = { let (rw, rh) = (wide - 48.0, high - 74.0); let k = std.num.min(rw, rh * shape); (std.num.max(k, 20.0f32), std.num.max(k / shape, 20.0f32)) }
     let s = a.shots[at]
@@ -261,7 +308,7 @@ fn draw_instead(a: App, mut v: ui.View<Msg>, symbol: str, head: str, more: str) 
     }
 }
 
-/// Small pictures, a list or one photo; how many; and how large. The line above the columns is pulled by its middle.
+/// Small pictures, a list or one photo; how many; and how large.
 fn draw_take_foot(a: App, mut v: ui.View<Msg>, browsing: bool) {
     let bar = sloped(mut v, 0x434343, 0x303030)
     let dim = text_style(mut v, 11.0, ui.FACE_REGULAR, SOFT)
@@ -276,12 +323,6 @@ fn draw_take_foot(a: App, mut v: ui.View<Msg>, browsing: bool) {
         }
         v.text_box("count", if !browsing { "" } else if n == 1 { "1 photo" } else if a.take.view == 2 { "${a.take.at + 1} of $n" } else { "$n photos" }, .Hug, .Hug, dim)
         v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 7.0 }) { mut v =>
-            if browsing && a.pages() > 1 && a.take.view < 2 {
-                let (here, pages) = (a.page + 1, a.pages())
-                small_button(mut v, "Previous", a.page == 0, take_msg(.Page { by: -1 }))
-                v.text_box("page", "$here of $pages", .Hug, .Hug, dim)
-                small_button(mut v, "Next", here == pages, take_msg(.Page { by: 1 }))
-            }
             if a.take.view == 0 { draw_take_size(a, mut v) }
         }
     }
@@ -307,12 +348,15 @@ fn draw_take_size(a: App, mut v: ui.View<Msg>) {
 /// How many columns are out of sight on the left: as few as leave the newest in view.
 pub fn columns_from(n: u64, slid: u64, fit: u64) -> u64 { if n <= fit { 0 } else { std.num.min(n - fit, n - fit - std.num.min(slid, n - fit)) } }
 
+/// Whether this source has folders or albums to go through.
+pub fn App.has_columns(a: App) -> bool { a.take.from != FROM_CAMERA && a.take.from != FROM_CARD && !(a.take.from == FROM_PHOTOS && a.take.allowed != 1) }
+
 fn draw_columns(a: App, mut v: ui.View<Msg>, wide: f32) {
     let floor = v.style(ui.Style { bg: .Some(rgb(paper(v, 0x202020))), clip_children: true })
     let n = a.take.columns.len()
     let fit = std.num.max((wide / COL_W).to_f64().to_u64(), 1)
     let first = columns_from(n, a.take.slid, fit)
-    v.row("columns", ui.Box { h: .Fixed(a.take.tall), style: floor }) { mut v =>
+    v.row("columns", ui.Box { h: .Fixed(a.lab.cols_h), style: floor }) { mut v =>
         for c in first..std.num.min(first + fit, n) {
             let col = a.take.columns[c]
             v.col_ix(c, ui.Box { w: .Fixed(COL_W - 1.0), h: .Fill }) { mut v =>
@@ -325,7 +369,7 @@ fn draw_columns(a: App, mut v: ui.View<Msg>, wide: f32) {
                             continue
                         }
                         let on = x.id == col.on
-                        let back = paper(v, if on { 0x454545 } else { 0x202020 })
+                        let back = if on { sunken(v, 0x454545) } else { paper(v, 0x202020) }
                         let last = on && c + 1 == n || on && x.id == a.take.here
                         let bar = v.style(ui.Style { bg: .Some(rgb(0x4d647f)) })
                         let ink = raw_style(mut v, 11.5, ui.FACE_REGULAR, if last { 0xffffff } else { pen_over(0xd0d0d0, 0x202020, back) })
@@ -362,18 +406,6 @@ fn arrow_button(mut v: ui.View<Msg>, label: str, left: bool, off: bool, msg: Msg
         skin(mut v, 4.0, 1.0, m)
         v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => chevron(mut v, "s", if left { 2.0 } else { 0.0 }, ink, .None) }
         hit(mut v, label, 4.0, off, msg)
-    }
-}
-
-/// The line between the pictures and the columns, with a grip in its middle as Aperture's has.
-fn draw_col_grip(a: App, mut v: ui.View<Msg>) {
-    let bar = sloped(mut v, 0x303030, 0x2a2a2a)
-    let dark = v.style(ui.Style { bg: .Some(shade(0.5)) })
-    let light = v.style(ui.Style { bg: .Some(glint(v, 0.22)) })
-    v.stack("grip", ui.Box { h: .Fixed(8.0), style: bar }) { mut v =>
-        v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v => for i in 0..2u64 { v.col_ix(i, ui.Box { w: .Fixed(20.0), h: .Fixed(2.0) }) { mut v => v.rect("d", ui.Box { h: .Fixed(1.0), style: dark }); v.rect("l", ui.Box { h: .Fixed(1.0), style: light }) } } }
-        v.rect("hit", ui.Box { h: .Fill })
-        v.on_drag(|e| if e.kind == .Cancel { .None } else { .Some(take_msg(.Tall { kind: e.kind, by: if e.kind == .Start { 0.0 } else { e.dy } })) })
     }
 }
 
@@ -507,7 +539,7 @@ fn draw_take(a: App, mut v: ui.View<Msg>) {
     let side = l.side_w()
     let wide = v.vp().w - side - 1.0
     let middle = wide - AIM_W - 1.0
-    let columns = a.take.from != FROM_CAMERA && a.take.from != FROM_CARD && !(a.take.from == FROM_PHOTOS && a.take.allowed != 1)
+    let columns = a.has_columns()
     v.row("lab", ui.Box { h: .Fill }) { mut v =>
         let panel = fill(mut v, PANEL)
         v.col("films", ui.Box { w: .Fixed(side), h: .Fill, style: panel }) { mut v =>
@@ -532,11 +564,11 @@ fn draw_take(a: App, mut v: ui.View<Msg>) {
                 v.col("browser", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                     let bed_bg = fill(mut v, VIEWER)
                     if instead is .Some((symbol, head, more)) { v.col("view", ui.Box { h: .Fill, style: bed_bg }) { mut v => draw_instead(a, mut v, symbol, head, more) } }
-                    else if a.take.view == 2 { v.col("view", ui.Box { h: .Fill, style: bed_bg }) { mut v => draw_take_one(a, mut v, middle, v.vp().h - TOOLBAR_H - STATUS_H - 36.0 - (if columns { a.take.tall + 8.0 } else { 0.0 })) } }
+                    else if a.take.view == 2 { v.col("view", ui.Box { h: .Fill, style: bed_bg }) { mut v => draw_take_one(a, mut v, middle, v.vp().h - TOOLBAR_H - STATUS_H - 36.0 - (if columns { a.lab.cols_h + 1.0 } else { 0.0 })) } }
                     else { v.scroll("grid", ui.Box { h: .Fill, pad: if a.take.view == 1 { ui.Insets.xy(8.0, 8.0) } else { ui.Insets.xy(20.0, 18.0) }, style: bed_bg }) { mut v => if a.take.view == 1 { draw_take_list(a, mut v, middle) } else { draw_take_grid(a, mut v, middle) } } }
                     hairline_h(mut v, "m2")
                     draw_take_foot(a, mut v, browsing)
-                    if columns { draw_col_grip(a, mut v); hairline_h(mut v, "m3"); draw_columns(a, mut v, middle) }
+                    if columns { hairline_h(mut v, "m3"); draw_columns(a, mut v, middle) }
                 }
                 hairline_v(mut v, "m4")
                 draw_aim(a, mut v)

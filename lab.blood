@@ -69,7 +69,10 @@ extern service Dark {
 const ZOOM_W: f32 = 4200.0
 const ZOOM_H: f32 = 2800.0
 const PIXELS: u64 = 4200 * 2800 * 4 // room for the largest zoomed view or 3200-pixel preview
-const GRID_PAGE: u64 = 80
+const TILE_GAP: f32 = 14.0 // tiles touch, each with its own margin, so the band behind a stack runs unbroken
+const TILE_MORE: f32 = 33.0 // what a row has above and below its pictures: the margins and the names
+const ROW_GAP: f32 = 6.0
+const GRID_PAD: f32 = 18.0
 const HIST_W: u64 = 496
 const HIST_H: u64 = 160
 const SETTLE: u64 = 12 // ticks of stillness before the small pictures catch up with a slider
@@ -80,7 +83,7 @@ const SETTLE: u64 = 12 // ticks of stillness before the small pictures catch up 
 pub enum LabMsg {
     Click { at: u64, cmd: bool, shift: bool }, MarkAll, Step { by: i64 }, Family { ix: u64 }, Film { ix: u64 }, NoFilm
     Set { knob: Knob, value: f32 }, Home { knob: Knob }, Paper { ix: u64 }, Format { ix: u64 }, ResetPart { ix: u64 }, Fold { ix: u64 }
-    Favourite, Remove, Delete, Trash, TrashNo, Filter { ix: u64 }, Order, Grid, GridPage { by: i64 }, Open { at: u64 }
+    Favourite, Remove, Delete, Trash, TrashNo, Filter { ix: u64 }, Order, Grid, Open { at: u64 }
     Light { ix: u64 }, Glass { ix: u64 }, Cross, SaveLook, UseLook { ix: u64 }, DropLook, Rename, Named
     Brush { ix: u64 }, SpotDrag { kind: ui.DragKind, x: f32, y: f32 }, SpotSize { value: f32 }, SpotEv { value: f32 }, SpotRemove
     Before, Zoom, Full, Undo, Redo, Scroll { by: f32 }, Loupe { m: LoupeMsg }, Nav { m: NavMsg }, Lib { m: LibMsg }
@@ -132,7 +135,7 @@ pub struct Lab {
     filter: u64 = 0
     oldest_first: bool = false
     grid: bool = false
-    grid_page: u64 = 0
+    reel: Reel = Reel {}
     trashing: bool = false // waiting for the second click
     photos: Vec<Photo> = []
     focus: u64 = 0
@@ -252,6 +255,8 @@ pub struct Lab {
     outside: Vec<str> = [] // photos imported where they are
     taken: Map<str, str> // photos that came from the Photos app, and their files
     cameras: Vec<Camera> = []
+    cols: bool = false // Import shows folders or albums in columns, this tall
+    cols_h: f32 = COLS_USUAL
     veiled: bool = false // Import has taken the place of the photos
     glow: f32 = 0.0 // how bright the window is, from -1 to 1
     screen: bool = false // the window fills the screen, so macOS has put its buttons away
@@ -572,7 +577,7 @@ pub fn Lab.busy(l: Lab) -> bool {
 }
 
 fn Lab.on_strip(l: Lab, i: u64) -> bool {
-    if l.grid { return i / GRID_PAGE == l.grid_page }
+    if l.grid { return i >= l.reel.from && i < l.reel.to }
     i >= l.first && i < l.first + 200 && i < l.first + l.fit() + 4 // the first two are quick, for long rolls
 }
 
@@ -864,7 +869,6 @@ fn Lab.show_focus(mut l: Lab) {
     if l.focus < l.photos.len() {
         l.first = std.num.min(std.num.max(std.num.min(l.first, l.focus), l.strip_back(l.focus)), l.strip_back(l.photos.len() - 1))
     } else { l.first = 0 }
-    l.grid_page = l.focus / GRID_PAGE
 }
 
 pub fn Lab.resize(mut l: Lab, w: f32, h: f32, scale: f32) {
@@ -978,7 +982,7 @@ pub fn Lab.on(mut l: Lab, m: LabMsg) needs { Dark, std.sys.Fs } {
         }
         .Step { by } => {
             let to = l.focus.to_i64() + by
-            if to >= 0 && to < l.photos.len().to_i64() { l.go(to.to_u64()) }
+            if to >= 0 && to < l.photos.len().to_i64() { l.go(to.to_u64()); l.reveal = l.grid }
         }
         .Family { ix } => { l.family = ix; for i in 0..l.films.len() { if l.films[i].state == .Failed { l.films[i].state = .Stale } } }
         .Film { ix } => {
@@ -1052,10 +1056,6 @@ pub fn Lab.on(mut l: Lab, m: LabMsg) needs { Dark, std.sys.Fs } {
         .Filter { ix } => l.lib(.Source { filter: ix, group: 0 })
         .Order => { l.oldest_first = !l.oldest_first; l.unsaved = true; l.relist() }
         .Grid => { if l.cropping { l.end_crop() }; if l.filter == PROJECTS { l.lib(.Source { filter: ALL, group: 0 }); l.grid = false }; l.let_go_of_held(); l.leave_map(); l.grid = !l.grid; l.unsaved = true; l.brush = 0; l.exporting = false; l.full = false; l.zoom = false; l.show_focus(); l.main_dirty = true }
-        .GridPage { by } => {
-            let to = l.grid_page.to_i64() + by
-            if to >= 0 && to.to_u64() * GRID_PAGE < l.photos.len() { l.grid_page = to.to_u64(); l.over = NOWHERE }
-        }
         .Open { at } => { l.go(at); l.leave_map(); l.grid = false; l.show_focus(); l.main_dirty = true }
         .Light { ix } => l.edit(0) { mut k => k.light = ix }
         .Glass { ix } => {
@@ -1369,7 +1369,11 @@ pub fn Lab.pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool need
             l.films[i].state = .Loading
             flying += 1
         }
-        for i in (if l.grid { l.grid_page * GRID_PAGE } else { l.first })..l.photos.len() {
+        // What shows comes before what is ready above it.
+        let from = if l.grid { std.num.min(l.reel.eye, l.photos.len()) } else { l.first }
+        let some = if l.grid { std.num.min(l.reel.to, l.photos.len()) } else { l.photos.len() }
+        for k in (if l.grid { l.reel.from } else { from })..some {
+            let i = if !l.grid { k } else if k < l.reel.from + some - from { k + from - l.reel.from } else { k - (some - from) }
             if !l.on_strip(i) { break }
             if flying >= 3 { break }
             if l.photos[i].tile.state != .Stale { continue }
@@ -1380,7 +1384,7 @@ pub fn Lab.pump(mut l: Lab, mut sh: ui.Window, mut pixels: Vec<u8>) -> bool need
         // Keep video memory for what is on screen.
         let near = l.first + l.fit() + 20
         for i in 0..l.photos.len() {
-            if l.on_strip(i) || (!l.grid && i + 20 >= l.first && i < near) { continue }
+            if l.on_strip(i) || (!l.grid && i + 20 >= l.first && i < near) || (l.grid && i + 80 >= l.reel.from && i < l.reel.to + 80) { continue }
             if l.photos[i].tile.state == .Ready { l.stale.push(l.photos[i].tile.image); l.photos[i].tile = Tile.empty() }
         }
     }
@@ -1978,7 +1982,7 @@ fn draw_filmstrip(l: Lab, mut v: ui.View<Msg>) {
     })
 }
 
-/// The photos of a page in rows, each photo as wide as its shape makes it: the first of a row, and the one after its last.
+/// The photos in rows, each photo as wide as its shape makes it: the first of a row, and the one after its last.
 pub fn Lab.grid_rows(l: Lab, first: u64, last: u64, long: f32, room: f32, gap: f32) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let from = first
@@ -2022,23 +2026,18 @@ fn Lab.pile_high(l: Lab, i: u64, from: u64, to: u64, long: f32) -> f32 {
 /// The whole roll at once, for choosing. Double-click opens a photo.
 fn draw_grid(l: Lab, mut v: ui.View<Msg>) {
     let bg = fill(mut v, VIEWER)
-    let (space, _) = l.viewer_in(v.vp().w, v.vp().h)
-    let room = space - 40.0
-    // Tiles touch, each with its own margin, so the band behind a stack runs unbroken.
-    let gap: f32 = 14.0
-    let cols = std.num.max(((room + 0.5) / (l.grid_w + gap)).to_f64().to_u64(), 1)
-    let long = room / cols.to_f64().to_f32() - gap
-    let first = l.grid_page * GRID_PAGE
-    let last = std.num.min(first + GRID_PAGE, l.photos.len())
-    let rows = l.grid_rows(first, last, long, room, gap)
+    let plan = l.grid_plan(l.viewer_in(v.vp().w, v.vp().h).0)
+    let (rows, long, gap) = (plan.rows.clone(), plan.long, TILE_GAP)
+    let (a, b) = l.reel.rows(plan.tops)
     v.key(.Up, ui.Mods {}, lab_msg(LabMsg.Step { by: l.grid_step(rows, long, gap, false) }))
     v.key(.Down, ui.Mods {}, lab_msg(LabMsg.Step { by: l.grid_step(rows, long, gap, true) }))
     v.key(.Enter, ui.Mods {}, lab_msg(LabMsg.Open { at: l.focus }))
-    v.scroll("grid", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), style: bg }) { mut v =>
-        v.col("rows", ui.Box { gap: 6.0 }) { mut v =>
-            for r in 0..rows.len() {
+    v.scroll("grid", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, GRID_PAD), style: bg }) { mut v =>
+        v.col("rows", ui.Box { gap: ROW_GAP }) { mut v =>
+            room_above(mut v, plan.tops, ROW_GAP, a)
+            for r in a..b {
                 let (from, to) = rows[r]
-                v.row_ix(r, ui.Box { align: .Center }) { mut v =>
+                v.row_ix(r, ui.Box { h: .Fixed(plan.tops[r + 1] - plan.tops[r] - ROW_GAP), align: .Center }) { mut v =>
                     for i in from..to {
                         let (w, h) = small_size(l.shape_of(i), long, long)
                         let spare = (l.pile_high(i, from, to, long) - h) / 2.0
@@ -2053,7 +2052,7 @@ fn draw_grid(l: Lab, mut v: ui.View<Msg>) {
                                 framed(mut v, p.tile, w, h, if on { WHITE } else { bed(v, if p.marked { 0x9a9a9a } else { 0x262626 }) })
                                 draw_marks(l, mut v, i, w, h)
                             }
-                            v.row("cap", ui.Box { justify: .SpaceBetween, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                            v.row("cap", ui.Box { h: .Fixed(14.0), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
                                 v.text_box("n", if p.raw && w > 90.0 { "${p.name} RAW" } else { p.name }, .Hug, .Hug, name)
                                 if l.pack.film(p.look.film) is .Some(ix) { if w > 180.0 { v.text_box("f", l.pack.films[ix].name, .Hug, .Hug, film) } }
                             }
@@ -2062,15 +2061,7 @@ fn draw_grid(l: Lab, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            if l.photos.len() > GRID_PAGE {
-                let page = l.grid_page + 1
-                let pages = (l.photos.len() + GRID_PAGE - 1) / GRID_PAGE
-                v.row("pages", ui.Box { gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-                    small_button(mut v, "Previous", page == 1, lab_msg(LabMsg.GridPage { by: -1 }))
-                    v.text_box("p", "$page of $pages", .Hug, .Hug, bed_style(mut v, 11.0, ui.FACE_REGULAR, SOFT))
-                    small_button(mut v, "Next", page == pages, lab_msg(LabMsg.GridPage { by: 1 }))
-                }
-            }
+            room_below(mut v, plan.tops, ROW_GAP, b)
         }
         v.on_input(|move e| l.loupe_hears(e, GRID_GAP))
     }

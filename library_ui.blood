@@ -131,8 +131,7 @@ pub fn draw_side(l: Lab, mut v: ui.View<Msg>) {
                 }
                 let on = if l.world.on && l.filter == ALL { r.filter == ON_MAP } else { r.filter == l.filter && (r.filter != GROUP || r.group == l.group) }
                 let aim = target is .Some(t) && !t.head && t.filter == r.filter && t.group == r.group && takes(l, r) || files is .Some(q) && q.group == r.group && r.filter == GROUP
-                let more = std.num.max(-setting(v), 0.0f32) * 20.0 // so the chosen line still stands out on black
-                let bar = if aim { plate(mut v, 4.0, 0x5a6d83, 0x43536a, 0x1a222c) } else if on { plate(mut v, 4.0, shift(0x585858, more), shift(0x4a4a4a, more), 0x202020) } else { v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(lift(v, 0x343434, 160.0))) }) }
+                let bar = if aim { plate(mut v, 4.0, 0x5a6d83, 0x43536a, 0x1a222c) } else if on { chosen_row(mut v) } else { v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(lift(v, 0x343434, 160.0))) }) }
                 let ink = if on || aim { WHITE } else { 0xc8c8c8u32 }
                 let name = raw_style(mut v, 11.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if aim { ink } else if on { pen_on(v, ink, 0x515151) } else { pen(v, ink) })
                 let num = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(rgb(pen(v, if on { 0xc8c8c8 } else { FAINT }))) })

@@ -556,7 +556,7 @@ void gr_test_resize(uint32_t w, uint32_t h) { // the same path as dragging the w
     [win setFrame:f display:YES];
 }
 int32_t gr_is_sizetest(void) { return getenv("GR_SIZETEST") != NULL; }
-int32_t gr_is_labtest(void) { const char *t = getenv("GR_LABTEST"); return !t ? 0 : !strcmp(t, "library") ? 2 : !strcmp(t, "film") ? 3 : !strcmp(t, "sheets") ? 4 : !strcmp(t, "loupe") ? 5 : !strcmp(t, "shortcuts") ? 6 : !strcmp(t, "shelf") ? 7 : !strcmp(t, "table") ? 8 : !strcmp(t, "nav") ? 9 : !strcmp(t, "window") ? 10 : !strcmp(t, "tone") ? 11 : !strcmp(t, "files") ? 12 : !strcmp(t, "flight") ? 13 : !strcmp(t, "glass") ? 14 : !strcmp(t, "promo") ? 15 : !strcmp(t, "fold") ? 16 : !strcmp(t, "places") ? 17 : !strcmp(t, "import") ? 18 : 1; }
+int32_t gr_is_labtest(void) { const char *t = getenv("GR_LABTEST"); return !t ? 0 : !strcmp(t, "library") ? 2 : !strcmp(t, "film") ? 3 : !strcmp(t, "sheets") ? 4 : !strcmp(t, "loupe") ? 5 : !strcmp(t, "shortcuts") ? 6 : !strcmp(t, "shelf") ? 7 : !strcmp(t, "table") ? 8 : !strcmp(t, "nav") ? 9 : !strcmp(t, "window") ? 10 : !strcmp(t, "tone") ? 11 : !strcmp(t, "files") ? 12 : !strcmp(t, "flight") ? 13 : !strcmp(t, "glass") ? 14 : !strcmp(t, "promo") ? 15 : !strcmp(t, "fold") ? 16 : !strcmp(t, "places") ? 17 : !strcmp(t, "import") ? 18 : !strcmp(t, "promo-import") ? 19 : 1; }
 void gr_log(const uint8_t *p, size_t n) { NSLog(@"gr: %@", str(p, n)); }
 
 void gr_ble_start(void) {

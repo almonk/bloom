@@ -104,39 +104,48 @@ pub fn Lab.fly_on(mut l: Lab, now: u64) -> bool {
     true
 }
 
-/// The rows of the grid as it is laid out in the window.
-fn Lab.grid_plan(l: Lab) -> Vec<(u64, u64)> {
-    let gap: f32 = 14.0
-    let room = l.viewer().0 - 40.0
-    let cols = std.num.max(((room + 0.5) / (l.grid_w + gap)).to_f64().to_u64(), 1)
-    let first = l.grid_page * GRID_PAGE
-    l.grid_rows(first, std.num.min(first + GRID_PAGE, l.photos.len()), room / cols.to_f64().to_f32() - gap, room, gap)
+/// The grid's rows in a window this wide, where each begins, and how long its pictures are.
+pub struct GridPlan { rows: Vec<(u64, u64)>, tops: Vec<f32>, long: f32, room: f32 }
+
+fn Lab.grid_plan(l: Lab, space: f32) -> GridPlan {
+    let room = space - 40.0
+    let cols = std.num.max(((room + 0.5) / (l.grid_w + TILE_GAP)).to_f64().to_u64(), 1)
+    let long = room / cols.to_f64().to_f32() - TILE_GAP
+    let rows = l.grid_rows(0, l.photos.len(), long, room, TILE_GAP)
+    let highs: Vec<f32> = []
+    for (from, to) in rows {
+        let high: f32 = 0.0
+        for i in from..to { high = std.num.max(high, small_size(l.shape_of(i), long, long).1) }
+        highs.push(high + TILE_MORE)
+    }
+    GridPlan { rows, tops: tops_of(highs, ROW_GAP), long, room }
 }
 
-/// Notes where the grid's pictures are, from the window itself, and scrolls the current one into sight after coming back to it.
-/// True when it scrolled.
+/// Notes where the grid's pictures are, from the window itself, and scrolls to the current one when that was asked for.
+/// True when the grid has to be drawn again.
 pub fn Lab.note_seats(mut l: Lab, mut w: ui.Scene<Msg>, root: ui.Id) -> bool {
     if l.page() != IN_GRID { return false }
     let grid = root.child("lab").child("main").child("grid")
     let view = w.rect_of(grid) ?? return false
-    let rows = l.grid_plan()
+    let p = l.grid_plan(l.viewer().0)
+    if l.reveal { if l.reel.want != l.focus { l.reel.tries = 0 }; l.reel.want = l.focus; l.reel.pin = false }
+    let want = l.reel.want
+    let row = (p.rows.find_index { q => want >= q.0 && want < q.1 }) ?? NOWHERE
+    let more = l.reel.turn(mut w, grid, GRID_PAD, p.tops, ROW_GAP, if row == NOWHERE { NOWHERE - 1 } else { row })
+    let (a, b) = l.reel.rows(p.tops)
+    l.reel.from = p.rows[a].0
+    l.reel.to = p.rows[b - 1].1
+    l.reel.eye = p.rows[l.reel.top_row(p.tops, GRID_PAD)].0
     l.seats.clear()
-    let moved = false
-    for r in 0..rows.len() {
-        for i in rows[r].0..rows[r].1 {
+    if l.reel.want != NOWHERE { return true }
+    l.reveal = false
+    for r in a..b {
+        for i in p.rows[r].0..p.rows[r].1 {
             let c = w.rect_of(grid.child("rows").index(r).index(i).child("p")) ?? break
-            if i == l.focus && l.reveal {
-                let up = view.y + 16.0 - c.y
-                let down = c.y + c.h + 34.0 - view.y - view.h
-                let by = if up > 0.0 { -up } else if down > 0.0 { std.num.min(down, c.y - view.y - 16.0) } else { 0.0 }
-                if by != 0.0 && w.scroll_range_for(grid.bits) is .Some(range) { moved = w.eph.scroll_by(grid, by, range.most, w.now_ns) }
-            }
             if c.y + c.h > view.y && c.y < view.y + view.h { l.seats.push(Perch { at: i, r: c }) }
         }
     }
-    l.reveal = false
-    if moved { l.seats.clear(); l.reveal = true }
-    moved
+    more
 }
 
 // ------------------------------------------------------------------ Drawing

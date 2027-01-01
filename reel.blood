@@ -1,0 +1,86 @@
+/// A long list of photos of which only the rows near the window are really there, with room kept for the others. So a list may be any length.
+namespace bloom
+
+/// How much is kept ready above and below what shows, as a part of the window's height.
+const REEL_SPARE: f32 = 0.6
+
+pub struct Reel {
+    seen: f32 = 0.0 // how far it was scrolled when its rows were last chosen, and how much of it shows
+    high: f32 = 900.0
+    from: u64 = 0 // the photos in those rows, and the first that shows
+    to: u64 = 80
+    eye: u64 = 0
+    want: u64 = NOWHERE // a photo to scroll to, and whether to put it at the top
+    pin: bool = false
+    held: u64 = NOWHERE // what stays at the top while the pictures change size
+    last: f32 = 0.0
+    tries: u64 = 0
+    near: u64 = NOWHERE // the row last scrolled to, which stays in sight until someone scrolls
+    mark: u64 = 0 // the row at the top, and where it began, for when previews above it turn out taller than they were taken for
+    mark_y: f32 = 0.0
+    count: u64 = 0
+}
+
+/// Where each row begins, and after the last one where another would. Every row is followed by the gap.
+pub fn tops_of(heights: Vec<f32>, gap: f32) -> Vec<f32> {
+    let out: Vec<f32> = [0.0]
+    let y: f32 = 0.0
+    for h in heights { y += h + gap; out.push(y) }
+    out
+}
+
+/// The rows to draw: the first, and the one after the last.
+pub fn Reel.rows(s: Reel, tops: Vec<f32>) -> (u64, u64) {
+    let n = tops.len() - 1
+    let seen = std.num.max(std.num.min(s.seen, tops[n] - s.high), 0.0f32) // the list may have become shorter
+    let (lo, hi) = (seen - s.high * REEL_SPARE, seen + s.high * (1.0 + REEL_SPARE))
+    let a: u64 = 0
+    while a < n && tops[a + 1] <= lo { a += 1 }
+    let b = a
+    while b < n && tops[b] < hi { b += 1 }
+    (a, b)
+}
+
+/// How far to scroll so that a row shows, from where it is now.
+pub fn Reel.goal(s: Reel, tops: Vec<f32>, gap: f32, pad: f32, row: u64, at: f32, high: f32) -> f32 {
+    let (y, n) = (pad + tops[row], tops.len() - 1)
+    let end = pad + tops[row + 1] - gap + 16.0
+    let to = if row == 0 && (s.pin || at > 0.0) && end <= high { 0.0f32 } else if s.pin || y - 16.0 < at { y - 16.0 } else if end > at + high { std.num.min(end - high, y - 16.0) } else { at }
+    std.num.max(std.num.min(to, tops[n] - gap + pad * 2.0 - high), 0.0f32)
+}
+
+/// After a turn: scrolls to `row` if there is one to go to, and notes what shows. True when the window has to be drawn again.
+fn Reel.turn(mut s: Reel, mut w: ui.Scene<Msg>, list: ui.Id, pad: f32, tops: Vec<f32>, gap: f32, row: u64) -> bool {
+    let view = w.rect_of(list) ?? return false
+    let bed = w.rect_of(list.child("rows")) ?? return false
+    let at = view.y + pad - bed.y
+    let n = tops.len() - 1
+    let most = (w.scroll_range_for(list.bits) ?? return false).most
+    let more = false
+    let asked = row < n
+    if s.count != n { s.count = n; s.near = NOWHERE; s.mark = n }
+    if asked { s.near = if s.pin { NOWHERE } else { row } } else if std.f32.abs(at - s.last) > 1.0 { s.near = NOWHERE; s.held = NOWHERE }
+    let to = if asked { s.goal(tops, gap, pad, row, at, view.h) } else if s.near < n { s.goal(tops, gap, pad, s.near, at, view.h) } else if s.mark < n && at > 0.5 { at + tops[s.mark] - s.mark_y } else { at }
+    if std.f32.abs(to - at) > 0.5 && s.tries < 30 {
+        // What is on screen may be from before the list changed, so this is looked at again next time.
+        let _ = w.eph.scroll_by(list, to - at, most, w.now_ns)
+        s.tries += 1
+        at = std.num.min(to, std.num.max(at, most))
+        more = true
+    } else { s.tries = 0 }
+    if !more || !asked { s.want = NOWHERE; s.pin = false }
+    s.last = at
+    s.mark = s.top_row(tops, pad)
+    s.mark_y = tops[s.mark]
+    if std.f32.abs(at - s.seen) > view.h * 0.2 || s.high != view.h { s.seen = at; s.high = view.h; more = true }
+    more
+}
+
+/// Keeps the same photos in sight while the pictures change size.
+fn Reel.hold(mut s: Reel) { if s.held == NOWHERE { s.held = s.eye }; s.want = s.held; s.pin = true; s.tries = 0 }
+
+/// The row that begins at or before the top of the window.
+fn Reel.top_row(s: Reel, tops: Vec<f32>, pad: f32) -> u64 { let r: u64 = 0; while r + 2 < tops.len() && pad + tops[r + 1] <= s.last + 20.0 { r += 1 }; r }
+
+fn room_above(mut v: ui.View<Msg>, tops: Vec<f32>, gap: f32, a: u64) { if a > 0 { v.spacer("above", .Fill, .Fixed(tops[a] - gap)) } }
+fn room_below(mut v: ui.View<Msg>, tops: Vec<f32>, gap: f32, b: u64) { let n = tops.len() - 1; if b < n { v.spacer("below", .Fill, .Fixed(tops[n] - gap - tops[b])) } }

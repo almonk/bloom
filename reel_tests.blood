@@ -1,0 +1,128 @@
+namespace bloom
+
+test "only the rows near the window are drawn, and the rest keep their room" {
+    let highs: Vec<f32> = Vec.filled(500, 94.0f32)
+    let tops = tops_of(highs, 6.0)
+    assert tops.len() == 501 && tops[500] == 50000.0
+    let s = Reel { high: 600.0 }
+    assert s.rows(tops) == (0, 10)
+    s.seen = 20000.0
+    let (a, b) = s.rows(tops)
+    assert a == 196 && b == 210
+    s.seen = 90000.0 // a longer list was here before
+    assert s.rows(tops).1 == 500 && s.rows(tops).0 < 495
+    assert (Reel {}).rows([0.0]) == (0, 0)
+}
+
+test "scrolling to a row goes no further than it must" {
+    let tops = tops_of(Vec.filled(100, 94.0f32), 6.0)
+    let s = Reel { high: 600.0 }
+    assert s.goal(tops, 6.0, 18.0, 2, 0.0, 600.0) == 0.0 // it shows already
+    assert s.goal(tops, 6.0, 18.0, 0, 300.0, 600.0) == 0.0
+    let down = s.goal(tops, 6.0, 18.0, 10, 0.0, 600.0)
+    assert down == 18.0 + 1094.0 + 16.0 - 600.0
+    assert s.goal(tops, 6.0, 18.0, 10, down, 600.0) == down
+    assert s.goal(tops, 6.0, 18.0, 99, 0.0, 600.0) <= 10000.0 - 6.0 + 36.0 - 600.0
+    s.pin = true
+    assert s.goal(tops, 6.0, 18.0, 10, 0.0, 600.0) == 1002.0
+}
+
+priv fn long_roll(n: u64) -> Desk needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let d = desk()?
+    d.lab.photos.clear()
+    d.lab.files.clear()
+    for i in 0..n { d.lab.photos.push(Photo { path: "/$i.JPG", name: "$i", raw: false, look: Look {}, tile: Tile.empty() }); d.lab.files.push("/$i.JPG"); d.lab.facts.insert("/$i.JPG", if i % 3 == 0 { Facts { w: 4000, h: 6000 } } else { Facts { w: 6000, h: 4000 } }) }
+    d.lab.photos[0].marked = true
+    d.lab.win_w = 1360.0
+    d.lab.win_h = 880.0
+    d.lab.grid = true
+    d
+}
+priv fn calm_down(mut w: ui.Scene<Msg>, mut d: Desk) { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, show); if !d.lab.note_seats(mut w, ui.key("root")) { break } } }
+
+test "the whole library is one list that the wheel, the arrows and the size slider move through" {
+    provide { std.sys.Host, Dark } {
+        let d = long_roll(3000)?
+        let w = ui.Scene.open<Msg>(16384, 1360.0, 880.0)
+        calm_down(mut w, mut d)
+        let grid = ui.key("root").child("lab").child("main").child("grid")
+        let view = spot(w, grid)
+        let long = w.scroll_range_for(grid.bits) ?? return
+        assert d.lab.reel.to < 200 && long.most > 50000.0
+        // Every row is exactly as high as it was reckoned to be.
+        let p = d.lab.grid_plan(d.lab.viewer().0)
+        let bed = spot(w, grid.child("rows"))
+        for r in 0..3u64 { assert near_enough(spot(w, grid.child("rows").index(r)).y - bed.y, p.tops[r]) }
+        assert near_enough(bed.h, p.tops[p.rows.len()] - ROW_GAP)
+        // Far down by the wheel: what shows is there, and no more is.
+        for _ in 0..40 { w.input_with(mut d, .Wheel { x: view.x + 300.0, y: view.y + 300.0, dy: 500.0 }, show, hear); calm_down(mut w, mut d) }
+        assert d.lab.reel.from > 200 && d.lab.reel.to < 3000 && d.lab.reel.to - d.lab.reel.from < 250
+        assert d.lab.seats.len() > 10 && d.lab.seats[0].at >= d.lab.reel.from
+        assert d.lab.focus == 0 // scrolling chooses nothing
+        // Another size keeps the same photos in sight.
+        let eye = d.lab.reel.eye
+        for x in [200.0f32, 230.0, 180.0, 140.0] { d.lab.lib(.Size { w: x, done: false }); calm_down(mut w, mut d); assert d.lab.seats.any { s => s.at == eye } }
+        // An arrow goes back to the photo in use, and the last photo can be reached.
+        d.lab.on(LabMsg.Step { by: 1 })
+        calm_down(mut w, mut d)
+        assert d.lab.focus == 1 && d.lab.seat().is_some()
+        d.lab.on(LabMsg.Step { by: 2998 })
+        calm_down(mut w, mut d)
+        let last = d.lab.seat() ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        assert d.lab.focus == 2999 && last.h > 0.0 && last.y + last.h < view.y + view.h
+        // Another album begins at its top.
+        d.lab.photos.truncate(30)
+        d.lab.focus = 0
+        d.lab.reveal = true
+        calm_down(mut w, mut d)
+        assert d.lab.seats[0].at == 0 && d.lab.reel.from == 0
+    }
+}
+
+priv fn still(mut w: ui.Scene<Msg>, mut d: Whole, root: ui.Id) needs { std.sys.Fs } { for _ in 0..8 { let sh = ui.FakeShell {}; w.invalidate(); let _ = w.step_with(d, mut sh, ui.OutlineText {}, look); if !d.app.note_take(mut w, root) { break } } }
+
+test "a folder of thousands is one list in Import, as pictures and as lines" {
+    provide { std.sys.Host, Well } {
+        for view in 0..2u64 {
+            let d = whole()?
+            d.app.importing = true
+            d.app.lab.veiled = true
+            d.app.lab.cols = true
+            d.app.lab.win_w = 1360.0
+            d.app.lab.win_h = 880.0
+            d.app.take.from = FROM_MAC
+            d.app.take.view = view
+            d.app.take.columns.push(Column { of: "", lines: [] })
+            for i in 0..2000u64 { d.app.shots.push(Shot { base: "P$i", storage: "", dir: "", jpg: "P$i.JPG", raw: "" }); d.app.thumbs.push(Thumb { path: "", image: ui.ImageId.none(), shape: if i % 3 == 0 { 0.67 } else { 1.5 } }) }
+            let w = ui.Scene.open<Msg>(16384, 1360.0, 880.0)
+            let root = ui.key("window").child("root")
+            let browser = root.child("lab").child("main").child("body").child("browser")
+            still(mut w, mut d, root)
+            assert d.app.take.reel.to < 150 && d.app.take.reel.eye == 0
+            d.app.take.at = 1999
+            d.app.take.show()
+            still(mut w, mut d, root)
+            assert d.app.take.reel.to == 2000 && d.app.take.reel.from > 1800
+            let row = if view == 1 { 1999u64 } else { 1999 / d.app.take_plan(spot(w, browser.child("grid")).w).0 }
+            assert bottom(spot(w, browser.child("grid").child("rows").index(row))) <= bottom(spot(w, browser.child("grid"))) + 1.0
+            if view == 0 {
+                // Previews that turn out upright make rows taller, and the last photo stays in sight.
+                for i in 1900..2000u64 { d.app.thumbs[i].shape = 0.67 }
+                still(mut w, mut d, root)
+                assert bottom(spot(w, browser.child("grid").child("rows").index(row))) <= bottom(spot(w, browser.child("grid"))) + 1.0
+                // Scrolled away from there, what is at the top stays where it is when rows above it grow.
+                w.input_with(mut d, .Wheel { x: 700.0, y: 300.0, dy: -3000.0 }, look, note)
+                still(mut w, mut d, root)
+                let eye = d.app.take.reel.mark
+                let was = spot(w, browser.child("grid").child("rows").index(eye)).y
+                for i in 0..1000u64 { d.app.thumbs[i].shape = 0.67 }
+                still(mut w, mut d, root)
+                assert d.app.take.reel.mark == eye && near_enough(spot(w, browser.child("grid").child("rows").index(eye)).y, was)
+            }
+            // The line over the columns is where it can be taken hold of, and there is nothing else between them.
+            let line = spot(w, browser.child("m3"))
+            let hold = spot(w, root.child("grips").child("over").child("cols").child("grip"))
+            assert near_enough(line.y, hold.y + GRIP_REACH) && near_enough(line.w, hold.w) && near_enough(bottom(spot(w, browser.child("foot"))), line.y)
+        }
+    }
+}

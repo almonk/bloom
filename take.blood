@@ -34,6 +34,7 @@ pub const TO_NEW: u64 = 999999998
 
 pub const TAKE_LEAST: f32 = 96.0
 pub const TAKE_MOST: f32 = 260.0
+pub const COLS_USUAL: f32 = 176.0
 pub const COLS_LEAST: f32 = 92.0
 pub const COLS_MOST: f32 = 420.0
 
@@ -63,10 +64,9 @@ pub struct Take {
     trouble: str = "" // why it can't be shown: denied or gone
     allowed: i32 = 0
     view: u64 = 0 // 0 small pictures, 1 a list, 2 one photo
+    reel: Reel = Reel {}
     at: u64 = 0
     size: f32 = 150.0
-    tall: f32 = 176.0 // the columns under the pictures
-    tall_from: f32 = 0.0
     to: u64 = TO_NEW
     within: u64 = 0 // the folder a new project goes into
     name: str = ""
@@ -94,8 +94,8 @@ pub struct Take {
 pub enum TakeMsg {
     From { kind: u64, card: str }, Folder { col: u64, line: u64 }, Slide { right: bool }
     Look { at: u64 }, Check { at: u64, to: bool }, All { on: bool }, View { ix: u64 }, Step { by: i64 }, Open { at: u64 }, CheckHere
-    Size { w: f32 }, Tall { kind: ui.DragKind, by: f32 }
-    Aim, Into { id: u64 }, Split, Skip, Store, More, Page { by: i64 }, Ask
+    Size { w: f32 }
+    Aim, Into { id: u64 }, Split, Skip, Store, More, Ask
 }
 fn take_msg(move m: TakeMsg) -> Msg { Msg.Take { m } }
 
@@ -155,9 +155,8 @@ fn ending(path: str) -> str { let parts = path.split("."); if parts.len() < 2 { 
 
 /// Asks a source for a place in it. The answer comes a little later, through step_take.
 fn App.ask_for(mut a: App, id: str) needs { Well } {
-    a.close_page()
+    a.close_thumbs()
     a.shots.clear()
-    a.page = 0
     a.take.at = 0
     a.take.here = id.clone()
     a.take.trouble = ""
@@ -166,7 +165,7 @@ fn App.ask_for(mut a: App, id: str) needs { Well } {
 }
 
 /// Forgets the previews on show, and those on their way.
-fn App.close_page(mut a: App) needs { Well } {
+fn App.close_thumbs(mut a: App) needs { Well } {
     for t in a.thumbs { if t.state == .Shown { a.stale.push(t.image) } }
     a.thumbs.clear()
     if !a.take.big.image.is_none() { a.stale.push(a.take.big.image) }
@@ -185,9 +184,8 @@ fn App.go_to(mut a: App, kind: u64, card: str) needs { Cam, Well, std.sys.Fs } {
     a.take.refer = false
     a.problem = ""
     a.note = ""
-    a.close_page()
+    a.close_thumbs()
     a.shots.clear()
-    a.page = 0
     a.take.at = 0
     a.take.here = ""
     a.take.title = ""
@@ -208,7 +206,7 @@ fn App.show_camera(mut a: App) needs { Cam, Well, std.sys.Fs } {
     a.refresh_saved()
     for i in 0..a.shots.len() { a.shots[i].selected = !a.shots[i].saved }
     a.name_it(a.model)
-    a.open_page(0)
+    a.open_thumbs()
 }
 
 /// The name a new project is offered, unless one was typed.
@@ -242,7 +240,7 @@ fn App.arrive(mut a: App, move got: Answer) needs { Cam, Well, std.sys.Fs } {
     // All of Photos could be many thousands, so there nothing is checked until asked for.
     let all = !(a.take.from == FROM_PHOTOS && got.id == "all")
     for i in 0..a.shots.len() { a.shots[i].selected = all && !a.shots[i].saved }
-    a.open_page(0)
+    a.open_thumbs()
     let n = a.shots.len()
     Cam.log("import: $n photos in ${a.take.title}")
     // It opens on the first thing worth showing.
@@ -507,11 +505,11 @@ fn App.on_take(mut a: App, m: TakeMsg) needs { Cam, Dark, Well, std.sys.Fs } {
         .Folder { col, line } => a.open_line(col, line)
         .Slide { right } => { a.take.slid = if right { a.take.slid + 1 } else if a.take.slid > 0 { a.take.slid - 1 } else { 0 } }
         .Look { at } => { if at < a.shots.len() { a.take.at = at }; if a.lab.naming { a.lab.stop_typing() } }
-        .Open { at } => { if at < a.shots.len() { a.take.at = at; a.take.view = if a.take.view == 2 { 0 } else { 2 } } }
+        .Open { at } => { if at < a.shots.len() { a.take.at = at; a.take.view = if a.take.view == 2 { 0 } else { 2 }; a.take.show() } }
         .Step { by } => {
             if a.shots.is_empty() { return }
             a.take.at = std.num.clamp(a.take.at.to_i64() + by, 0i64, a.shots.len().to_i64() - 1).to_u64()
-            if a.take.at / PAGE != a.page { a.open_page(a.take.at / PAGE) }
+            a.take.show()
         }
         .Check { at, to } => {
             if a.taking() || at >= a.shots.len() { return }
@@ -523,10 +521,8 @@ fn App.on_take(mut a: App, m: TakeMsg) needs { Cam, Dark, Well, std.sys.Fs } {
         }
         .CheckHere => a.on_take(.Check { at: a.take.at, to: false })
         .All { on } => { if !a.taking() { for i in 0..a.shots.len() { a.shots[i].selected = on && a.counts(a.shots[i]) } } }
-        .View { ix } => a.take.view = ix
-        .Size { w } => a.take.size = std.f32.clamp(w, TAKE_LEAST, TAKE_MOST)
-        .Tall { kind, by } => { if kind == .Start { a.take.tall_from = a.take.tall } else { a.take.tall = std.f32.round(std.f32.clamp(a.take.tall_from - by, COLS_LEAST, std.num.min(COLS_MOST, std.num.max(a.lab.win_h - 400.0, COLS_LEAST)))) } }
-        .Page { by } => { let to = a.page.to_i64() + by; if to >= 0 && to.to_u64() < a.pages() { a.open_page(to.to_u64()); a.take.at = a.page * PAGE } }
+        .View { ix } => { a.take.view = ix; a.take.show() }
+        .Size { w } => { a.take.reel.hold(); a.take.size = std.f32.clamp(w, TAKE_LEAST, TAKE_MOST) }
         .Into { id } => {
             let ix = a.lab.group_at(id) ?? return
             if a.lab.shelf.groups[ix].kind == FOLDER { a.take.to = TO_NEW; a.take.within = id } else if holds_photos(a.lab.shelf.groups[ix].kind) { a.take.to = id }

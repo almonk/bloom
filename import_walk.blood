@@ -18,11 +18,21 @@ fn click_on(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<
     for kind in [0i32, 2, 4] { Hand.mouse(kind, x, y); run_for(mut r, mut a, mut pixels, 50) }
 }
 
+/// Scrolls a list as its wheel does.
+fn spin(mut r: ui.app.Runner<ui.app.Main, Msg>, list: ui.Id, by: f32) needs { ui.WindowHost } {
+    let ix = r.find_slot(ui.app.MAIN) ?? return
+    if r.take_slot(ix) is .Some(slot) {
+        if slot.session.scene.scroll_range_for(list.bits) is .Some(range) { let now = slot.session.scene.now_ns; let _ = slot.session.scene.eph.scroll_by(list, by, range.most, now) }
+        r.restore_slot(ix, move slot)
+    }
+    r.invalidate(ui.app.MAIN)
+}
+
 /// Until the previews are in, and whatever is being copied is.
 fn take_rest(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
     for _ in 0..150 {
         run_for(mut r, mut a, mut pixels, 100)
-        if !a.take.waiting && !a.taking() && !(a.thumbs.any { t => t.state != .Shown && t.state != .Failed }) && a.take.big.state != .Loading { break }
+        if !a.take.waiting && !a.taking() && !a.thumbs_due() && a.take.big.state != .Loading { break }
     }
     run_for(mut r, mut a, mut pixels, 300)
 }
@@ -56,12 +66,56 @@ pub fn walk_import(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixel
     import_shot(mut r, "import")
     Cam.test_resize(1360, 880)
     run_for(mut r, mut a, mut pixels, 700)
+    // The line over the columns, pulled by hand.
+    let (edge, grip) = (a.lab.edge_at(.Cols) ?? 0.0, a.lab.side_w() + 300.0)
+    wrong(edge > 0.0, "the columns have no edge to pull")
+    Hand.mouse(0, grip, edge)
+    run_for(mut r, mut a, mut pixels, 200)
+    wrong(a.lab.pointed == .Cols, "the pointer stays as it was over the edge")
+    Hand.mouse(2, grip, edge)
+    for k in 1..6u64 { Hand.mouse(3, grip, edge - k.to_f64().to_f32() * 16.0); run_for(mut r, mut a, mut pixels, 40) }
+    Hand.mouse(4, grip, edge - 80.0)
+    run_for(mut r, mut a, mut pixels, 200)
+    wrong(std.f32.abs(a.lab.cols_h - COLS_USUAL - 80.0) < 1.5, "pulling the edge left the columns ${a.lab.cols_h}")
+    import_shot(mut r, "02-pulled")
+    a.lab.cols_h = COLS_USUAL
+    Hand.mouse(0, a.lab.win_w - 2.0, TOOLBAR_H + 3.0)
     // The box of the first, by hand.
     click_on(mut r, mut a, mut pixels, body.child("browser").child("grid").child("rows").index(0).index(0).child("cap"))
     wrong(a.selected() == n - 1, "a click on the box left ${a.selected()} of $n")
     for (name, view) in [("03-list", 1u64), ("04-one", 2)] { a.on(take_msg(.View { ix: view })); run_for(mut r, mut a, mut pixels, 300); take_rest(mut r, mut a, mut pixels); import_shot(mut r, name) }
     wrong(a.take.big.state == .Shown, "the large picture didn't come")
     a.on(take_msg(.View { ix: 0 }))
+    // Hundreds are one list. Its previews come as it is scrolled, and the far ones are let go.
+    if (a.take.columns[1].lines.any { x => x.name == "Long trip" }) {
+        let line = (a.take.columns[1].lines.find_index { x => x.name == "Long trip" }) ?? 0
+        a.on(take_msg(.Folder { col: 1, line }))
+        take_rest(mut r, mut a, mut pixels)
+        let all = a.thumbs.len()
+        wrong(all == 400 && !a.thumbs_due(), "the long folder has $all")
+        import_shot(mut r, "06-long")
+        let began = Cam.now_us()
+        for _ in 0..60 { spin(mut r, body.child("browser").child("grid"), 120.0); let _ = turn(mut r, mut a, false); after_turn(mut r, mut a, mut pixels) }
+        Cam.log("long: 60 turns of the wheel took ${(Cam.now_us() - began) / 1000} ms, now at ${a.take.reel.eye}")
+        wrong(a.take.reel.eye > 40, "the wheel didn't move the list")
+        import_shot(mut r, "07-at-once")
+        take_rest(mut r, mut a, mut pixels)
+        import_shot(mut r, "08-scrolled")
+        a.on(take_msg(.Look { at: 398 }))
+        a.on(take_msg(.Step { by: 1 }))
+        take_rest(mut r, mut a, mut pixels)
+        import_shot(mut r, "09-last")
+        let list = body.child("browser").child("grid")
+        let edge = place_of(mut r, list)
+        let end = place_of(mut r, list.child("rows").index(399 / a.take_plan(edge.w).0))
+        wrong(end.h > 0.0 && end.y + end.h <= edge.y + edge.h + 1.0, "the last row ends at ${end.y + end.h}, past ${edge.y + edge.h}")
+        let held: u64 = 0
+        for t in a.thumbs { if t.state == .Shown { held += 1 } }
+        wrong(a.take.reel.to == all && held < 260, "the last is not reached, or $held previews are held")
+        open_named(mut r, mut a, mut pixels, "Spring trip")
+        wrong(a.take.reel.eye == 0 && a.selected() == n, "the next folder doesn't begin at its top")
+        a.on(take_msg(.Check { at: 0, to: false }))
+    }
     a.take.words_on = true
     a.take.words = "Trip"
     a.take.name = "Wyoming"
@@ -138,5 +192,58 @@ pub fn walk_import(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixel
         import_shot(mut r, "20-${c.icon}")
     }
     Cam.log("import: finished")
+    a.quit = true
+}
+
+/// GR_LABTEST=promo-import takes pictures of Import to show people, on the sample library, in /tmp/gr-promo-shots. It wants a folder
+/// "Road trip" in Pictures, a card, and an album "Road trip" in Photos. The camera is only acted: its photos are the folder's.
+pub fn walk_promo_import(mut r: ui.app.Runner<ui.app.Main, Msg>, mut a: App, mut pixels: Vec<u8>) needs { Cam, Dark, Well, Hand, std.sys.Fs, ui.WindowHost } {
+    std.sys.Fs.make_dir_all("/tmp/gr-promo-shots") ?? ()
+    a.on(Msg.Dialog { open: false })
+    Cam.test_resize(1240, 740)
+    settle(mut r, mut a, mut pixels)
+    a.on(Msg.Dialog { open: true })
+    take_rest(mut r, mut a, mut pixels)
+    open_named(mut r, mut a, mut pixels, "Road trip")
+    wrong(a.shots.len() == 12, "the folder has ${a.shots.len()} photos")
+    promo_shot(mut r, mut a, mut pixels, "import")
+    a.on(take_msg(.View { ix: 1 }))
+    a.on(take_msg(.Look { at: 3 }))
+    promo_shot(mut r, mut a, mut pixels, "import-list")
+    a.on(take_msg(.View { ix: 2 }))
+    run_for(mut r, mut a, mut pixels, 300)
+    take_rest(mut r, mut a, mut pixels)
+    promo_shot(mut r, mut a, mut pixels, "import-large")
+    a.on(take_msg(.View { ix: 0 }))
+    a.on(take_msg(.Look { at: 0 }))
+    a.on(Msg.Glow { value: 1.0 })
+    promo_shot(mut r, mut a, mut pixels, "import-light")
+    a.on(Msg.Glow { value: 0.0 })
+    if !a.take.cards.is_empty() {
+        a.on(take_msg(.From { kind: FROM_CARD, card: a.take.cards[0].path.clone() }))
+        take_rest(mut r, mut a, mut pixels)
+        a.take.split = true
+        promo_shot(mut r, mut a, mut pixels, "import-card")
+        a.take.split = false
+    }
+    a.on(take_msg(.From { kind: FROM_PHOTOS, card: "" }))
+    run_for(mut r, mut a, mut pixels, 500)
+    if a.take.allowed != 1 { a.on(take_msg(.Ask)); for _ in 0..300 { if a.take.allowed == 1 { break }; run_for(mut r, mut a, mut pixels, 100) } }
+    take_rest(mut r, mut a, mut pixels)
+    open_named(mut r, mut a, mut pixels, "Road trip")
+    promo_shot(mut r, mut a, mut pixels, "import-photos")
+    a.on(take_msg(.From { kind: FROM_MAC, card: "" }))
+    take_rest(mut r, mut a, mut pixels)
+    open_named(mut r, mut a, mut pixels, "Road trip")
+    a.phase = .Ready
+    a.model = "RICOH GR IV HDF"
+    a.take.from = FROM_CAMERA
+    a.take.name = "Road trip"
+    a.roll = a.shots.clone()
+    for i in 8..a.shots.len() { a.shots[i].saved = true; a.shots[i].selected = false }
+    a.take.size = 120.0
+    r.invalidate(ui.app.MAIN)
+    promo_shot(mut r, mut a, mut pixels, "import-camera")
+    Cam.log("promo-import: finished")
     a.quit = true
 }

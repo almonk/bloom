@@ -227,6 +227,7 @@ pub fn Lab.lib(mut l: Lab, m: LibMsg) needs { Dark, std.sys.Fs } {
             l.table_open = true
             l.table_idle = true
             l.relist()
+            l.reveal = true
             if l.table_group().is_some() {
                 l.grid = false
                 l.full = false
@@ -238,7 +239,7 @@ pub fn Lab.lib(mut l: Lab, m: LibMsg) needs { Dark, std.sys.Fs } {
         .Panels => { if l.full { l.full = false; l.panels = true } else { l.panels = !l.panels }; l.show_focus(); l.resized = SETTLE; if l.zoom { l.main_dirty = true } }
         .Captions => { l.captions = !l.captions; l.unsaved = true }
         .Size { w, done } => {
-            if l.grid { l.grid_w = std.f32.clamp(w, GRID_LEAST, GRID_MOST) } else { l.strip_w = std.f32.round(std.f32.clamp(w, STRIP_LEAST, STRIP_MOST)); l.show_focus(); l.resized = SETTLE }
+            if l.grid { l.reel.hold(); l.grid_w = std.f32.clamp(w, GRID_LEAST, GRID_MOST) } else { l.strip_w = std.f32.round(std.f32.clamp(w, STRIP_LEAST, STRIP_MOST)); l.show_focus(); l.resized = SETTLE }
             if done { l.unsaved = true }
         }
         .Grip { on } => l.grip = on
