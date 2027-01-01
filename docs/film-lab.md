@@ -11,6 +11,11 @@ enlarger, and the print is viewed. Halation, dye-cloud grain and development edg
 | Grain | published RMS, Kodak Vision3 granularity curves, Print Grain Index ratios; each stock's basis is in `data/grain.json data/process.json` |
 | Halation distance and strength, inhibitor strengths, Ilford grain | not published anywhere: estimates or conventions |
 
+## Dynamic Range on a Fujifilm
+
+With Dynamic Range at 200% or 400% the camera exposes the sensor one or two stops less and brightens only its own JPEG. On the X-T5
+and X-T50 Bloom reads how much was held back from the RAF and gives it back before the film is exposed, highlights included.
+
 ## Film processes
 
 Film exposure, push and pull, scene light, lens filters, bleach bypass, cross-processing, split grade, diffusion, edge burning

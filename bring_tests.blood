@@ -112,3 +112,37 @@ test "a library from GR Transfer comes over once, whole, and the old one stays" 
         assert std.sys.Fs.read_text("$dir/new/lab.json")? == "newer"
     }
 }
+
+/// The start of a RAF: the maker, the model, and a directory with one unrelated entry and then how far the exposure was held back.
+priv fn raf_start(model: str, over: i64) -> Vec<u8> {
+    let b: Vec<u8> = Vec.filled(122, 0u8)
+    let put = [(0u64, "FUJIFILMCCD-RAW "), (28u64, model.clone())]
+    for (at, text) in put { for i in 0..text.len() { b[at + i] = text.byte(i) } }
+    b[95] = 100u8 // where the directory is
+    b[99] = 22u8 // and its length
+    b[103] = 2u8
+    b[104] = 0x01u8; b[107] = 2u8
+    b[110] = 0x96u8; b[111] = 0x50u8; b[113] = 4u8
+    let n = (65536 + over).to_u64()
+    b[114] = (n / 256 % 256).to_u8(); b[115] = (n % 256).to_u8()
+    b[117] = 100u8
+    b
+}
+
+test "a Fujifilm RAF held back for its dynamic range is given the light back" {
+    provide { std.sys.Host, Dark } {
+        let t = std.r#test.TempDir.with_prefix("bloom-lift")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        for (model, over, want) in [("X-T5", -72i64, 0.0f32), ("X-T5", -172i64, 1.0f32), ("X-T50", -272i64, 2.0f32), ("X-T5", -102i64, 0.3f32), ("X-T5", 0i64, 0.0f32), ("X-Other", -172i64, 0.0f32)] {
+            std.sys.Fs.write("$dir/a.RAF", raf_start(model, over))?
+            assert std.f32.abs(Dark.raf_lift("$dir/a.RAF") - want) < 0.001
+        }
+        // Cut short, not a RAF at all, or not there: left alone.
+        let cut = raf_start("X-T5", -172)
+        cut.truncate(112)
+        std.sys.Fs.write("$dir/cut.RAF", cut)?
+        std.sys.write_text("$dir/photo.RAF", "photo")?
+        for name in ["cut.RAF", "photo.RAF", "none.RAF"] { assert Dark.raf_lift("$dir/$name") == 0.0 }
+    }
+}

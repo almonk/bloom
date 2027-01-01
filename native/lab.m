@@ -141,6 +141,34 @@ static id<MTLTexture> texture(NSUInteger w, NSUInteger h, MTLPixelFormat f, MTLS
 }
 static BOOL is_raw(NSString *path) { return [@[ @"dng", @"raf" ] containsObject:path.pathExtension.lowercaseString]; }
 
+// How many stops a Fujifilm RAF was held back. For Dynamic Range 200% and 400%, and at the top of Auto ISO, the camera exposes the sensor
+// for less and brightens only its own JPEG. It writes by how much in the RAF, where -0.72 is an ordinary photo; Apple's decoder leaves it be.
+static float raf_lift(NSString *path) {
+    if (![path.pathExtension.lowercaseString isEqual:@"raf"]) return 0;
+    NSData *d = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedAlways error:nil];
+    const uint8_t *b = d.bytes;
+    if (d.length < 100 || memcmp(b, "FUJIFILMCCD-RAW ", 16)) return 0;
+    char model[33] = { 0 };
+    memcpy(model, b + 28, 32);
+    if (strcmp(model, "X-T5") && strcmp(model, "X-T50")) return 0; // others may count from another number
+    uint64_t at = OSReadBigInt32(b, 92), end = MIN(at + OSReadBigInt32(b, 96), d.length);
+    if (at + 4 > end) return 0;
+    uint32_t n = OSReadBigInt32(b, at);
+    at += 4;
+    for (uint32_t i = 0; i < n && at + 4 <= end; i++) {
+        uint16_t tag = OSReadBigInt16(b, at), len = OSReadBigInt16(b, at + 2);
+        at += 4;
+        if (at + len > end) return 0;
+        if (tag == 0x9650 && len == 4) { // RawExposureBias, a signed fraction
+            int16_t over = (int16_t)OSReadBigInt16(b, at), under = (int16_t)OSReadBigInt16(b, at + 2);
+            return under ? MIN(MAX(-0.72f - (float)over / under, 0), 3) : 0;
+        }
+        at += len;
+    }
+    return 0;
+}
+float lab_raf_lift(const uint8_t *path, size_t pn) { @autoreleasepool { return raf_lift(str(path, pn)); } }
+
 static NSString *cache_key(NSString *path, uint32_t edge, NSDate *when) { return [NSString stringWithFormat:@"%@|%u|%f", path, edge, when.timeIntervalSince1970]; }
 
 // The Loupe visits many photos at full size, 200 MB each, so only its last three stay decoded.
@@ -165,6 +193,8 @@ static id<MTLTexture> load_now(NSString *path, uint32_t edge) {
         f.boostAmount = 0; f.boostShadowAmount = 0; f.gamutMappingEnabled = NO; // scene light, no camera look
         f.extendedDynamicRangeAmount = 1;
         im = f.outputImage;
+        float lift = raf_lift(path);
+        if (im && lift > 0) im = [im imageByApplyingFilter:@"CIExposureAdjust" withInputParameters:@{ kCIInputEVKey : @(lift) }];
     } else im = [CIImage imageWithContentsOfURL:url options:@{ kCIImageApplyOrientationProperty : @YES }];
     if (!im || CGRectIsInfinite(im.extent) || CGRectIsEmpty(im.extent)) return nil;
     double w = im.extent.size.width, h = im.extent.size.height, k = MIN(1.0, (edge ? edge : 15000) / MAX(w, h)); // the GPU's limit is 16384 with room around the edge
