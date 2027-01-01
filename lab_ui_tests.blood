@@ -352,6 +352,26 @@ test "the film border and the contact sheet button answer a click, and fit the s
     }
 }
 
+test "the export sizes take new rows as the window changes shape" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.lab.exporting = true
+        for i in 0..SIZES { d.lab.shapes.push(Tile { image: ui.ImageId { raw: 1 }, w: 400, h: 500, state: .Ready }) }
+        let sh = ui.FakeShell {}
+        let sizes = ui.key("root").child("export").child("main").child("sizes")
+        for (vw, vh, cols) in [(1360.0f32, 880.0f32, 3u64), (1040.0, 1400.0, 2), (1900.0, 640.0, 6)] {
+            let w = ui.Scene.open<Msg>(4096, vw, vh)
+            w.step_with(d, mut sh, ui.OutlineText {}, show)
+            let page = spot(w, sizes)
+            for i in 0..SIZES {
+                let card = spot(w, sizes.index(i / cols).child(export_size(i).name))
+                assert card.x >= page.x && right_edge(card) <= right_edge(page) && card.y >= page.y && bottom(card) <= bottom(page)
+                assert card.w > 200.0 && card.h > 110.0
+            }
+        }
+    }
+}
+
 test "the loupe and the dodging brush take turns" {
     provide { std.sys.Host, Dark } {
         let d = desk()?

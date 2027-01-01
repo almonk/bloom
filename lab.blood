@@ -1904,27 +1904,54 @@ fn draw_export_options(l: Lab, mut v: ui.View<Msg>) {
     }
 }
 
+const CARD_GAP: f32 = 20.0
+const CARD_WORDS: f32 = 74.0 // the name and the note under each picture, with the space around them
+
+/// How many export sizes stand side by side in this much room: whichever of 3, 2 or 6 shows the pictures largest. Three wins
+/// a near tie, so the cards don't jump about while an edge is dragged.
+pub fn export_across(wide: f32, high: f32) -> u64 {
+    let best: u64 = 3
+    let most: f32 = 0.0
+    for n in [3u64, 2, 6] {
+        let w = (wide - CARD_GAP * (n - 1).to_f64().to_f32()) / n.to_f64().to_f32()
+        let down = SIZES / n
+        let h = (high - CARD_GAP * (down - 1).to_f64().to_f32()) / down.to_f64().to_f32()
+        if n == 6 && w < 205.0 { continue } // the notes need this much
+        let sum: f32 = 0.0
+        for i in 0..SIZES {
+            let s = export_size(i)
+            let shape = if s.w == 0 { 1.0f32 } else { (s.w.to_f64() / s.h.to_f64()).to_f32() } // a photo may stand or lie
+            let tall = std.num.max(std.num.min((w - 32.0) / shape, h - CARD_WORDS), 0.0f32)
+            sum += tall * tall * shape
+        }
+        if sum > most * 1.1 { best = n; most = sum }
+    }
+    best
+}
+
 fn draw_export(l: Lab, mut v: ui.View<Msg>) {
     let bg = fill(mut v, VIEWER)
     let side = fill(mut v, PANEL)
     let across = v.vp().w - l.side_w() - 1.0
     let high = v.vp().h - TOOLBAR_H - STATUS_H - l.strip_h() - 1.0
-    let cell_w = (across - 48.0 - 40.0) / 3.0
-    let cell_h = (high - 40.0 - 20.0) / 2.0
+    let cols = export_across(across - 48.0, high - 40.0)
+    let down = SIZES / cols
+    let cell_w = (across - 48.0 - CARD_GAP * (cols - 1).to_f64().to_f32()) / cols.to_f64().to_f32()
+    let cell_h = (high - 40.0 - CARD_GAP * (down - 1).to_f64().to_f32()) / down.to_f64().to_f32()
     v.row("export", ui.Box { h: .Fill }) { mut v =>
         v.col("options", ui.Box { w: .Fixed(l.side_w()), h: .Fill, style: side }) { mut v => draw_export_options(l, mut v) }
         hairline_v(mut v, "e")
         v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("sizes", ui.Box { w: .Fill, h: .Fill, gap: 20.0, pad: ui.Insets.xy(24.0, 20.0), style: bg }) { mut v =>
-                for r in 0..2u64 {
-                    v.row_ix(r, ui.Box { gap: 20.0, h: .Fill }) { mut v =>
-                        for i in r * 3..r * 3 + 3 {
+            v.col("sizes", ui.Box { w: .Fill, h: .Fill, gap: CARD_GAP, pad: ui.Insets.xy(24.0, 20.0), style: bg }) { mut v =>
+                for r in 0..down {
+                    v.row_ix(r, ui.Box { gap: CARD_GAP, h: .Fill }) { mut v =>
+                        for i in r * cols..(r + 1) * cols {
                             let s = export_size(i)
                             let on = l.sizes[i]
                             let t = l.shapes[i]
                             let tw = t.w.to_f64().to_f32()
                             let th = t.h.to_f64().to_f32()
-                            let k = std.num.min((cell_w - 32.0) / tw, (cell_h - 74.0) / th)
+                            let k = std.num.min((cell_w - 32.0) / tw, (cell_h - CARD_WORDS) / th)
                             let card = v.style(ui.Style { radius: 8.0, clip_children: true, bg: .Some(rgb(bed(v, if on { 0x2f2f2f } else { 0x212121 }))), border_w: 1.5, border: .Some(rgb(bed(v, if on { 0xe8e8e8 } else { 0x2b2b2b }))) })
                             let name = bed_style(mut v, 12.5, ui.FACE_SEMIBOLD, if on { WHITE } else { 0xb4b4b4 })
                             let note = bed_style(mut v, 11.0, ui.FACE_REGULAR, if on { SOFT } else { FAINT })
