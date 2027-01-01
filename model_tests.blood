@@ -8,6 +8,13 @@ test "Fujifilm RAF files pair with JPEG and remain available for RAW import" {
     assert s[1].preview_file() == "DSCF0002.raf" && s[1].kind_label() == "RAW"
 }
 
+test "Olympus and OM System ORF files pair with JPEG" {
+    let s = parse_listing(r#"{"dirs":[{"name":"100OLYMP","files":["P1010001.ORF","P1010001.JPG","P1010002.orf"],"sizes":[18000000,8000000,17000000]}]}"#, "sd1")?
+    assert s.len() == 2 && s[0].kind_label() == "RAW+JPG"
+    assert s[0].files(.Raw) == ["P1010001.ORF"] && s[0].files(.Jpeg) == ["P1010001.JPG"]
+    assert s[1].preview_file() == "P1010002.orf" && s[1].kind_label() == "RAW"
+}
+
 test "listing pairs raw and jpeg, and skips junk" {
     let j = r#"{"errCode":200,"dirs":[{"name":"100RICOH","files":["R0000001.DNG","R0000001.JPG","R0000002.JPG","R0000003.MOV","notes.txt","../x.JPG"]},{"name":"../etc","files":["R1.JPG"]}]}"#
     let s = parse_listing(j, "sd1")?
@@ -36,6 +43,8 @@ test "paths keep card and internal memory apart" {
     let inner = Shot { storage: "in", dir: "100RICOH", base: "R1", jpg: "R1.JPG" }
     assert dest_path("/p", card, "R1.JPG") == "/p/100RICOH/R1.JPG"
     assert dest_path("/p", inner, "R1.JPG") == "/p/Internal/100RICOH/R1.JPG"
+    assert camera_folder("OM SYSTEM PEN") == "OM SYSTEM PEN" && camera_folder("A/B") == "A-B"
+    assert camera_folder("") == "Camera" && camera_folder("..") == "Camera"
     assert photo_url(inner, "R1.JPG", true) == "/v1/photos/100RICOH/R1.JPG?storage=in&size=thumb"
     assert megabytes(12_345_678) == "12.3 MB"
 }
@@ -52,4 +61,17 @@ test "sizes travel with their files, and repeats get numbers" {
     let s = parse_listing(r#"{"dirs":[{"name":"100RICOH","files":["R1.DNG","R1.JPG"],"sizes":[900,100]}]}"#, "sd1")?
     assert s[0].size_of("R1.DNG") == 900 && s[0].size_of("R1.JPG") == 100
     assert numbered("/p/R1.JPG", 1) == "/p/R1.JPG" && numbered("/a.b/R1.JPG", 3) == "/a.b/R1 3.JPG"
+}
+
+test "an old Ricoh GR library stays in use until there is a Bloom one" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloom-root")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        assert library_folder(dir) == "$dir/Bloom"
+        std.sys.Fs.make_dir_all("$dir/Ricoh GR")?
+        assert library_folder(dir) == "$dir/Ricoh GR"
+        std.sys.Fs.make_dir_all("$dir/Bloom")?
+        assert library_folder(dir) == "$dir/Bloom"
+    }
 }

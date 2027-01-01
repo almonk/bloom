@@ -125,6 +125,14 @@ fn locate(want: str, size: u64) -> (bool, str) needs { std.sys.Fs } {
     }
 }
 
+/// Where a camera's file belongs: in the camera's folder, unless an earlier Bloom put it straight into the library.
+fn App.place_for(a: App, s: Shot, file: str) -> str needs { std.sys.Fs } {
+    let before = dest_path(a.root, s, file)
+    let (here, _) = locate(before, s.size_of(file))
+    let root = a.root
+    if here { before } else { dest_path("$root/${camera_folder(a.model)}", s, file) }
+}
+
 fn App.fail(mut a: App, move why: str) needs { Cam } {
     Cam.log("failed: $why")
     a.error = move why
@@ -179,7 +187,7 @@ fn App.refresh_saved(mut a: App) needs { std.sys.Fs } {
     for i in 0..a.shots.len() {
         let s = a.shots[i].clone()
         let have = true
-        for f in s.files(a.format) { let (here, _) = locate(dest_path(a.root, s, f), s.size_of(f)); if !here { have = false } }
+        for f in s.files(a.format) { let (here, _) = locate(a.place_for(s, f), s.size_of(f)); if !here { have = false } }
         a.shots[i].saved = have
     }
 }
@@ -398,7 +406,7 @@ fn App.start_import(mut a: App) needs { Cam, Dark, Well, std.sys.Fs } {
         if !a.shots[i].selected || !a.counts(a.shots[i]) { continue }
         let s = a.shots[i].clone()
         for f in s.files(a.format) {
-            a.jobs.push(Job { shot: i, url: photo_url(s, f, false), want: dest_path(a.root, s, f), size: s.size_of(f) })
+            a.jobs.push(Job { shot: i, url: photo_url(s, f, false), want: a.place_for(s, f), size: s.size_of(f) })
         }
     }
     a.note = ""
@@ -838,9 +846,10 @@ pub fn main() -> u8 {
         let home = std.os.env("HOME") ?? "/tmp"
         Cam.init()
         if Cam.is_labtest() == 0 && Cam.is_sizetest() == 0 && Cam.is_fake() == 0 { bring_library("$home/Library/Application Support/gr-transfer", "$home/Library/Application Support/Bloom") }
-        let a = App { root: "$home/Pictures/Ricoh GR", cache: "$home/Library/Caches/Bloom", fake: Cam.is_fake() == 1, lab: Lab.new("$home/Pictures/Ricoh GR",
+        let library = library_folder("$home/Pictures")
+        let a = App { root: library.clone(), cache: "$home/Library/Caches/Bloom", fake: Cam.is_fake() == 1, lab: Lab.new(library.clone(),
             if Cam.is_labtest() > 0 || Cam.is_sizetest() == 1 { "/tmp/gr-labtest" } else { "$home/Library/Application Support/Bloom" },
-            if Cam.is_labtest() > 0 || Cam.is_sizetest() == 1 { "/tmp/gr-labtest/out" } else { "$home/Pictures/Ricoh GR/Film Lab" }) }
+            if Cam.is_labtest() > 0 || Cam.is_sizetest() == 1 { "/tmp/gr-labtest/out" } else { "$library/Film Lab" }) }
         if Cam.is_labtest() == 4 { a.lab.root = SHEET_ROLL; a.lab.store = SHEET_STATE; a.lab.out = "$SHEET_STATE/out" }
         if a.fake { a.root = "/tmp/gr-fake/out"; a.cache = "/tmp/gr-fake/cache" }
         let _ = std.sys.Fs.make_dir_all(a.cache) ?? ()

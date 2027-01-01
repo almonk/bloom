@@ -29,7 +29,7 @@ priv fn ext_of(name: str) -> str {
     if parts.len() < 2 { return "" }
     let e = parts[parts.len() - 1]
     if e == "JPG" || e == "jpg" || e == "JPEG" || e == "jpeg" { return "jpg" }
-    if e == "DNG" || e == "dng" || e == "RAF" || e == "raf" { return "raw" }
+    if e == "DNG" || e == "dng" || e == "RAF" || e == "raf" || e == "ORF" || e == "orf" { return "raw" }
     if e == "MOV" || e == "mov" || e == "MP4" || e == "mp4" { return "movie" }
     ""
 }
@@ -122,7 +122,23 @@ pub fn Shot.kind_label(s: Shot) -> str {
     if !s.raw.is_empty() { "RAW" } else { "JPG" }
 }
 
+/// The folder a camera's photos go into, named after what it calls itself.
+pub fn camera_folder(model: str) -> str {
+    let parts = model.split("/")
+    let name = parts[0].clone()
+    for i in 1..parts.len() { name = "$name-${parts[i]}" }
+    if name.is_empty() || name.starts_with(".") { "Camera" } else { name }
+}
+
+/// The library's folder. One made when it was called "Ricoh GR" stays in use until there is a "Bloom" one.
+pub fn library_folder(pictures: str) -> str needs { std.sys.Fs } {
+    let new = "$pictures/Bloom"
+    let old = "$pictures/Ricoh GR"
+    if !(std.sys.Fs.exists(new) ?? false) && (std.sys.Fs.exists(old) ?? false) { old } else { new }
+}
+
 /// Card photos land in `root/100RICOH`; internal memory gets its own folder, as names can repeat.
+/// Given a camera's folder as the root, they land inside that.
 pub fn dest_path(root: str, s: Shot, file: str) -> str {
     let dir = s.dir
     if s.storage == "in" { "$root/Internal/$dir/$file" } else { "$root/$dir/$file" }

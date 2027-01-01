@@ -17,7 +17,7 @@ on this Mac, the Photos app, a memory card or the camera. Folders and albums ope
 Import closes once everything is copied and shows what came in; put away earlier, it goes on copying.
 
 Drag photos or folders in from the Finder, or pictures from Photos, onto the window or onto a project, album or light table. They are
-copied to Ricoh GR/Added and the originals stay put; one that is already in the library isn't copied twice.
+copied to Bloom/Added in Pictures and the originals stay put; one that is already in the library isn't copied twice.
 
 ## The window
 
@@ -95,3 +95,8 @@ leaves its frame black and is counted in the status bar.
 Press `?` for a panel of every keyboard shortcut; `?`, Esc or a click closes it.
 
 Double-click a control's name to reset it.
+
+## Where photos are kept
+
+Imports are copied into `Pictures/Bloom`, and photos from a camera go into a folder named after it. If you have a `Pictures/Ricoh GR`
+library from an earlier version and no `Pictures/Bloom`, Bloom keeps using it.

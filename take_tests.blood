@@ -6,7 +6,7 @@ test "each camera gets its own icon, and an unknown one the plain one" {
     provide { std.sys.Host } {
         let list = std.json.decode<CameraList>(std.sys.Fs.read_text("resources/cameras.json")?)?
         let all = list.cameras.clone()
-        for (model, icon) in [("RICOH GR IV HDF", "cam-gr4hdf"), ("RICOH GR IV", "cam-gr4"), ("RICOH GR IIIx", "cam-gr3x"), ("RICOH GR III", "cam-gr3"), ("Ricoh gr iii", "cam-gr3"), ("FUJIFILM X-T50", "cam-xt50"), ("X-T50", "cam-xt50"), ("FUJIFILM X100VI", "cam-other"), ("", "cam-other")] { assert camera_icon(all, model) == icon }
+        for (model, icon) in [("RICOH GR IV HDF", "cam-gr4hdf"), ("RICOH GR IV", "cam-gr4"), ("RICOH GR IIIx", "cam-gr3x"), ("RICOH GR III", "cam-gr3"), ("Ricoh gr iii", "cam-gr3"), ("FUJIFILM X-T50", "cam-xt50"), ("X-T50", "cam-xt50"), ("FUJIFILM X100VI", "cam-other"), ("OM SYSTEM PEN", "cam-other"), ("", "cam-other")] { assert camera_icon(all, model) == icon }
         for c in all { assert std.sys.Fs.exists("resources/icons/${c.icon}.png")? && !c.look.is_empty() }
     }
 }
