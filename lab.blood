@@ -1470,18 +1470,19 @@ fn draw_saved(l: Lab, mut v: ui.View<Msg>, k: Look) {
 /// The one panel, with four tabs.
 fn draw_panel(l: Lab, mut v: ui.View<Msg>) {
     let bg = fill(mut v, PANEL)
-    v.col("films", ui.Box { w: .Fixed(l.side_w()), h: .Fill, style: bg }) { mut v =>
-        v.row("tabs", ui.Box { h: .Fixed(TABS_H - 1.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => choices(mut v, "left", ["Library", "Films", "Adjust", "Info"], l.left, l.side_w() - 24.0, |ix| lib_msg(.Side { ix })) }
-        hairline_h(mut v, "tabs line")
-        if l.left == 0 { draw_side(l, mut v); return }
-        if l.photos.is_empty() || l.filter == PROJECTS {
-            let hint = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Center), color: .Some(rgb(pen(v, FAINT))) })
-            v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.text_box("t", "No photo selected", .Fill, .Hug, hint) }
-            return
-        }
-        if l.left == 1 { draw_films(l, mut v) } else if l.left == 2 { draw_adjust(l, mut v) } else { draw_info(l, mut v) }
-    }
+    v.col("films", ui.Box { w: .Fixed(l.side_w()), h: .Fill, style: bg }) { mut v => draw_panel_parts(l, mut v) }
     hairline_v(mut v, "e1")
+}
+
+fn draw_panel_parts(l: Lab, mut v: ui.View<Msg>) {
+    folder_tabs(mut v, "tabs", ["Library", "Films", "Adjust", "Info"], l.left, l.side_w(), |ix| lib_msg(.Side { ix }))
+    if l.left == 0 { draw_side(l, mut v); return }
+    if l.photos.is_empty() || l.filter == PROJECTS {
+        let hint = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Center), color: .Some(rgb(pen(v, FAINT))) })
+        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.text_box("t", "No photo selected", .Fill, .Hug, hint) }
+        return
+    }
+    if l.left == 1 { draw_films(l, mut v) } else if l.left == 2 { draw_adjust(l, mut v) } else { draw_info(l, mut v) }
 }
 
 fn draw_films(l: Lab, mut v: ui.View<Msg>) {
@@ -1875,41 +1876,43 @@ fn draw_picture(l: Lab, mut v: ui.View<Msg>) {
 
 // ------------------------------------------------------------------ Export
 
-fn draw_export(l: Lab, mut v: ui.View<Msg>) {
+fn draw_export_options(l: Lab, mut v: ui.View<Msg>) {
     let wide = l.side_w() - 28.0
+    let photos = l.marked()
+    let head = text_style(mut v, 11.5, ui.FACE_SEMIBOLD, 0xd2d2d2)
+    let body = text_style(mut v, 11.5, ui.FACE_REGULAR, SOFT)
+    let faint = text_style(mut v, 11.0, ui.FACE_REGULAR, FAINT)
+    v.col("o", ui.Box { gap: 8.0, pad: ui.Insets.xy(14.0, 18.0) }) { mut v =>
+        let help = border_help(l.border)
+        v.text("h1", "Border", head)
+        choices(mut v, "border", ["Crop to fill", "White", "Black", "Film"], l.border, wide, |ix| lab_msg(LabMsg.ExportBorder { ix }))
+        v.col("help", ui.Box { gap: 2.0 }) { mut v =>
+            v.text("b1", help.0, body)
+            v.text("b2", help.1, body)
+        }
+        v.spacer("s1", .Fill, .Fixed(12.0))
+        v.text("h2", "Save to", head)
+        let parts = l.out.split("/")
+        v.text("where", parts[parts.len() - 1], body)
+        v.row("ch", ui.Box {}) { mut v => small_button(mut v, "Choose folder", false, lab_msg(LabMsg.ExportFolder)) }
+        v.spacer("s2", .Fill, .Fixed(12.0))
+        v.text("h3", "Ready", head)
+        let files = l.exports()
+        v.text("sum", if files == 0 { "Pick at least one size" } else if files == 1 { "1 file" } else if photos == 1 { "$files files from 1 photo" } else { "$files files from $photos photos" }, body)
+        v.text("q", "JPEG. Originals are never changed.", faint)
+        draw_sheet_options(l, mut v, head, body)
+    }
+}
+
+fn draw_export(l: Lab, mut v: ui.View<Msg>) {
     let bg = fill(mut v, VIEWER)
     let side = fill(mut v, PANEL)
     let across = v.vp().w - l.side_w() - 1.0
     let high = v.vp().h - TOOLBAR_H - STATUS_H - l.strip_h() - 1.0
     let cell_w = (across - 48.0 - 40.0) / 3.0
     let cell_h = (high - 40.0 - 20.0) / 2.0
-    let photos = l.marked()
     v.row("export", ui.Box { h: .Fill }) { mut v =>
-        v.col("options", ui.Box { w: .Fixed(l.side_w()), h: .Fill, style: side }) { mut v =>
-            let head = text_style(mut v, 11.5, ui.FACE_SEMIBOLD, 0xd2d2d2)
-            let body = text_style(mut v, 11.5, ui.FACE_REGULAR, SOFT)
-            let faint = text_style(mut v, 11.0, ui.FACE_REGULAR, FAINT)
-            v.col("o", ui.Box { gap: 8.0, pad: ui.Insets.xy(14.0, 18.0) }) { mut v =>
-                let help = border_help(l.border)
-                v.text("h1", "Border", head)
-                choices(mut v, "border", ["Crop to fill", "White", "Black", "Film"], l.border, wide, |ix| lab_msg(LabMsg.ExportBorder { ix }))
-                v.col("help", ui.Box { gap: 2.0 }) { mut v =>
-                    v.text("b1", help.0, body)
-                    v.text("b2", help.1, body)
-                }
-                v.spacer("s1", .Fill, .Fixed(12.0))
-                v.text("h2", "Save to", head)
-                let parts = l.out.split("/")
-                v.text("where", parts[parts.len() - 1], body)
-                v.row("ch", ui.Box {}) { mut v => small_button(mut v, "Choose folder", false, lab_msg(LabMsg.ExportFolder)) }
-                v.spacer("s2", .Fill, .Fixed(12.0))
-                v.text("h3", "Ready", head)
-                let files = l.exports()
-                v.text("sum", if files == 0 { "Pick at least one size" } else if files == 1 { "1 file" } else if photos == 1 { "$files files from 1 photo" } else { "$files files from $photos photos" }, body)
-                v.text("q", "JPEG. Originals are never changed.", faint)
-                draw_sheet_options(l, mut v, head, body)
-            }
-        }
+        v.col("options", ui.Box { w: .Fixed(l.side_w()), h: .Fill, style: side }) { mut v => draw_export_options(l, mut v) }
         hairline_v(mut v, "e")
         v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("sizes", ui.Box { w: .Fill, h: .Fill, gap: 20.0, pad: ui.Insets.xy(24.0, 20.0), style: bg }) { mut v =>

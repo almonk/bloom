@@ -84,6 +84,8 @@ test "Import takes the place of the photos, fits, and closes without anything be
                 w.step_with(d, mut sh, ui.OutlineText {}, look)
                 let lab = ui.key("window").child("root").child("lab")
                 let body = lab.child("main").child("body")
+                let rim = spot(w, ui.key("window").child("root").child("window rim").child("bar")) // lit as the library's window is
+                assert rim.y == 0.0 && rim.h == 1.0 && near_enough(rim.w, size.0)
                 let aim = spot(w, body.child("aim"))
                 let foot = spot(w, body.child("browser").child("foot"))
                 assert near_enough(right_edge(aim), size.0) && near_enough(bottom(aim), size.1) && near_enough(bottom(foot), size.1)

@@ -52,7 +52,7 @@ test "pulling an edge moves it as far as the pointer went, within limits, and ev
                 w.invalidate()
                 w.step_with(d, mut sh, ui.OutlineText {}, show)
                 let films = root.child("films")
-                for id in [films.child("tabs").child("left"), films.child("fam").child("family"), films.child("scope").child("hist"), films.child("parts").child("list").child("p0 fold").child("p0").child("Exposure").child("value")] {
+                for id in [films.child("tabs"), films.child("fam").child("family"), films.child("scope").child("hist"), films.child("parts").child("list").child("p0 fold").child("p0").child("Exposure").child("value")] {
                     if w.rect_of(id) is .Some(r) { assert right_edge(r) <= size && right_edge(r) > size - 30.0 }
                 }
             }

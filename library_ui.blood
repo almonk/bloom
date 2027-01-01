@@ -1,7 +1,7 @@
 /// The library on screen: the panel of places, projects and albums, the Projects view, photo details, and the floating panels.
 namespace bloom
 
-const TABS_H: f32 = 41.0
+const TABS_H: f32 = STATUS_H - 2.0 // the names stand on the line of the bar beside it, with as much tab over them as under
 const ROW_H: f32 = 23.0
 const SIDE_FOOT: f32 = 37.0
 const HUD_W: f32 = 264.0

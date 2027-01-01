@@ -132,3 +132,30 @@ test "what stands in the middle of a bar is in the middle of it" {
         }
     }
 }
+
+test "the names on the tabs stand on one line with the buttons in the bar beside them" {
+    provide { std.sys.Host, Dark } {
+        for mapped in [false, true] {
+            for tab in 0..4u64 {
+                let d = desk()?
+                d.lab.grid = !mapped
+                d.lab.world.on = mapped
+                d.lab.world.stale = false
+                d.lab.left = tab
+                let sh = ui.FakeShell {}
+                let w = ui.Scene.open<Msg>(4096, 1360.0, 880.0)
+                w.step_with(d, mut sh, ui.OutlineText {}, show)
+                let lab = ui.key("root").child("lab")
+                let bar = if mapped { lab.child("main").child("world").child("top").child("left").child("Places") } else { lab.child("main").child("status").child("left").child("Newest first") }
+                let word = spot(w, bar.child("t").child("t"))
+                for name in ["Library", "Films", "Adjust", "Info"] {
+                    let t = spot(w, lab.child("films").child("tabs").child("row").child(name).child("name").child("t"))
+                    assert near_enough(t.y, word.y) && near_enough(t.h, word.h)
+                    let strip = spot(w, lab.child("films").child("tabs"))
+                    let (over, under) = (t.y - strip.y - TAB_TOP, bottom(strip) - 1.0 - bottom(t)) // the last point is the line the tabs stand on
+                    assert std.f32.abs(over - under) <= 0.5
+                }
+            }
+        }
+    }
+}

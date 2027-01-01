@@ -534,6 +534,7 @@ fn draw_take(a: App, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'l' }, ui.Mods {}, take_msg(.View { ix: 1 }))
         v.key(.Char { ch: 'v' }, ui.Mods {}, take_msg(.View { ix: 2 }))
     }
+    draw_rim(mut v)
     draw_grips(l, mut v)
     lab_bar(l, mut v, .None)
     let side = l.side_w()

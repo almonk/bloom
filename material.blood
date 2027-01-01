@@ -134,10 +134,17 @@ fn raised(mut v: ui.View<Msg>, key: str, label: str, high: f32, radius: f32, sid
     }
 }
 
-/// Light and shade that belong to no single part: the lit top of each bar, and the shadow they cast into the picture area.
+/// The light along the window's own top edge, the same on every screen.
+fn draw_rim(mut v: ui.View<Msg>) {
+    let light = v.style(ui.Style { overlay: true, blocks_input: false, transition: .Snap, bg: .Some(glint(v, 0.13)) })
+    let w = v.vp().w
+    v.stack("window rim", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(w), h: .Fixed(1.0), style: light }) }
+}
+
+/// Shade that belongs to no single part: what the toolbar and the panel cast into the picture area.
 fn draw_depth(l: Lab, mut v: ui.View<Msg>) {
+    draw_rim(mut v)
     let over = v.style(ui.Style { overlay: true, blocks_input: false, transition: .Snap })
-    let light = v.style(ui.Style { bg: .Some(glint(v, 0.13)) })
     let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.42), to: shade(0.0), vertical: true }) })
     let right = v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.26), to: shade(0.0) }) })
     let (w, h) = (v.vp().w, v.vp().h)
@@ -150,7 +157,6 @@ fn draw_depth(l: Lab, mut v: ui.View<Msg>) {
     if !bare && !l.exporting && !l.cropping && (l.filter == PROJECTS || l.photos.is_empty() || (l.grid && !l.full)) { top += STATUS_H + 1.0; vh = h - top }
     v.stack("depth", ui.Box { w: .Fixed(0.0), h: .Fixed(0.0) }) { mut v =>
         v.stack("over", ui.Box { w: .Fixed(w), h: .Fixed(h), style: over }) { mut v =>
-            v.rect("bar", ui.Box { h: .Fixed(1.0), style: light })
             if l.full || l.on_map() { return } // the map lies over where they would fall, and its bars stand as high as the toolbar
             v.col("top", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top } }) { mut v => v.rect("r", ui.Box { w: .Fixed(vw), h: .Fixed(7.0), style: down }) }
             if x > 0.0 { v.col("lft", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top } }) { mut v => v.rect("r", ui.Box { w: .Fixed(5.0), h: .Fixed(vh), style: right }) } }

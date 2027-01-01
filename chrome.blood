@@ -20,6 +20,8 @@ const TOOLBAR_H: f32 = 53.0
 const PANEL_W: f32 = 276.0 // the panel, until it is pulled wider or narrower
 const PANEL_LEAST: f32 = 250.0
 const PANEL_MOST: f32 = 480.0
+const TAB_EDGE: f32 = 6.0 // beside the first and last tab
+const TAB_TOP: f32 = 3.0 // and over them
 const MAIN_LEAST: f32 = 680.0 // what the panel leaves for the photos
 const STATUS_H: f32 = 30.0
 const CAPTION_H: f32 = 25.0
@@ -39,7 +41,7 @@ fn hit(mut v: ui.View<Msg>, label: str, radius: f32, off: bool, msg: Msg) {
     if off { return }
     let st = v.style(ui.Style {
         font: ui.Font.sized(0.0, 0u8), color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), radius
-        hover_bg: .Some(ui.Color.from_rgb(0xffffff, 0.07)), pressed_bg: .Some(ui.Color.from_rgb(0x000000, 0.22))
+        hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.from_rgb(0x000000, 0.22))
         focus_for: v.scope_id().child("hit")
     })
     v.button_box("hit", label, .Fill, .Fill, st, msg.clone())
@@ -90,7 +92,7 @@ fn choices(mut v: ui.View<Msg>, key: str, labels: [str], now: u64, width: f32, p
                 let on = i == now
                 let st = v.style(ui.Style {
                     font: ui.Font.aligned(11.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, .Center), color: .Some(rgb(if on { pen_on(v, WHITE, 0x505050) } else { pen_over(SOFT, 0x1f1f1f, sunken(v, 0x1f1f1f)) })), radius: 4.0, pad: ui.Insets.zero()
-                    bg: .Some(ui.Color.clear()), hover_bg: .Some(if on { ui.Color.clear() } else { glint(v, 0.06) }), pressed_bg: .Some(shade(0.15)), focus_for: v.scope_id().child(labels[i])
+                    bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(shade(0.15)), focus_for: v.scope_id().child(labels[i])
                 })
                 v.stack(labels[i], ui.Box { w: .Fixed(w), h: .Fill, style: if on { raised_up } else { level } }) { mut v =>
                     if on { skin(mut v, 4.0, 0.0, Metal { top: 0x565656, bottom: 0x494949, edge: 0, light: 0.10 }) }
@@ -101,6 +103,51 @@ fn choices(mut v: ui.View<Msg>, key: str, labels: [str], now: u64, width: f32, p
         }
     }
 }
+
+/// Folder tabs across the top of the panel, as in Aperture's inspector: the others lie in shade behind it, and the chosen one is
+/// the same sheet as the panel, open along its foot.
+fn folder_tabs(mut v: ui.View<Msg>, key: str, labels: [str], now: u64, width: f32, pick: |u64| -> Msg) {
+    let (high, low, sheet, line) = (shelf_tone(v, 0x1a1a1a), shelf_tone(v, 0x202020), metal(v, PANEL), metal(v, EDGE))
+    let behind = v.style(ui.Style { gradient: ramp(high, low) })
+    let dark = v.style(ui.Style { bg: .Some(rgb(line)) })
+    let light = v.style(ui.Style { bg: .Some(glint(v, 0.07)) })
+    let edge = v.style(ui.Style { radii: top_corners(6.0), bg: .Some(rgb(line)) })
+    let rim = v.style(ui.Style { radii: top_corners(5.0), bg: .Some(rgb(lit(sheet, std.num.min(0.10 + 0.4 * level(v), 0.8f32)))) })
+    let face = v.style(ui.Style { radii: top_corners(5.0), bg: .Some(rgb(sheet)) })
+    let n = labels.len()
+    let room = width - TAB_EDGE * 2.0
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(TABS_H), style: behind }) { mut v =>
+        // The panel's own top edge, dark then lit, runs behind the chosen tab and so stops at its sides.
+        v.col("shelf", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("dark", ui.Box { h: .Fixed(1.0), style: dark }); v.rect("light", ui.Box { h: .Fixed(1.0), style: light }) }
+        v.row("row", ui.Box { h: .Fill, pad: ui.Insets { left: TAB_EDGE, top: TAB_TOP, right: TAB_EDGE } }) { mut v =>
+            for i in 0..n {
+                let on = i == now
+                // Whole points, so no seam falls between two pixels.
+                let (from, to) = (std.f32.round(room * i.to_f64().to_f32() / n.to_f64().to_f32()), std.f32.round(room * (i + 1).to_f64().to_f32() / n.to_f64().to_f32()))
+                v.stack(labels[i], ui.Box { w: .Fixed(to - from), h: .Fill }) { mut v =>
+                    if on {
+                        v.col("edge", ui.Box { h: .Fill, }) { mut v => v.rect("s", ui.Box { h: .Fill, style: edge }) }
+                        v.col("rim", ui.Box { h: .Fill, pad: ui.Insets { left: 1.0, top: 1.0, right: 1.0 } }) { mut v => v.rect("s", ui.Box { h: .Fill, style: rim }) }
+                        v.col("face", ui.Box { h: .Fill, pad: ui.Insets { left: 1.0, top: 2.0, right: 1.0 } }) { mut v => v.rect("s", ui.Box { h: .Fill, style: face }) }
+                    } else if i + 1 < n && i + 1 != now {
+                        v.row("seam", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { top: 7.0, bottom: 8.0 } }) { mut v => v.rect("s", ui.Box { w: .Fixed(1.0), h: .Fill, style: light }) }
+                    }
+                    v.col("name", ui.Box { h: .Fixed(STATUS_H - TAB_TOP * 2.0), justify: .Center }) { mut v => // on one line with the words in the bar beside it
+                        let ink = if on { pen(v, WHITE) } else { pen_over(SOFT, 0x1d1d1d, midway(high, low)) }
+                        let st = v.style(ui.Style { font: ui.Font.aligned(11.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, .Center), color: .Some(rgb(ink)) })
+                        v.text_box("t", labels[i], .Fill, .Hug, st)
+                    }
+                    let press = v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), color: .Some(ui.Color.clear()), radii: top_corners(5.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(if on { ui.Color.clear() } else { shade(0.15) }), focus_for: v.scope_id().child("name") })
+                    v.button_box("b", labels[i], .Fill, .Fill, press, pick(i))
+                    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                }
+            }
+        }
+    }
+}
+fn top_corners(r: f32) -> Option<ui.CornerRadii> { .Some(ui.CornerRadii { tl: r, tr: r, br: 0.0, bl: 0.0 }) }
+/// What the other tabs are made of: a shade darker than the panel, at any brightness.
+fn shelf_tone(v: ui.View<Msg>, c: u32) -> u32 { lift(v, c, 158.0) }
 
 /// The title of a foldable inspector section, with a reset that appears once something in it has changed.
 /// How far a section is folded out, 0 to 1, on its way to where it was asked to be. Asked again halfway, it turns round without a jump.
