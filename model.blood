@@ -29,7 +29,7 @@ priv fn ext_of(name: str) -> str {
     if parts.len() < 2 { return "" }
     let e = parts[parts.len() - 1]
     if e == "JPG" || e == "jpg" || e == "JPEG" || e == "jpeg" { return "jpg" }
-    if e == "DNG" || e == "dng" || e == "RAF" || e == "raf" { return "raw" }
+    if e == "DNG" || e == "dng" || e == "RAF" || e == "raf" || e == "ARW" || e == "arw" { return "raw" }
     if e == "MOV" || e == "mov" || e == "MP4" || e == "mp4" { return "movie" }
     ""
 }

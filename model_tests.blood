@@ -1,5 +1,13 @@
 namespace bloom
 
+test "Sony ARW files pair with JPEG and remain available for RAW import" {
+    let s = parse_listing(r#"{"dirs":[{"name":"100MSDCF","files":["_DSC0208.ARW","_DSC0208.JPG","DSC00209.arw"],"sizes":[49414144,8500000,49000000]}]}"#, "sd1")?
+    assert s.len() == 2 && s[0].kind_label() == "RAW+JPG"
+    assert s[0].files(.Raw) == ["_DSC0208.ARW"] && s[0].files(.Jpeg) == ["_DSC0208.JPG"]
+    assert s[0].size_of("_DSC0208.ARW") == 49414144
+    assert s[1].preview_file() == "DSC00209.arw" && s[1].kind_label() == "RAW"
+}
+
 test "Fujifilm RAF files pair with JPEG and remain available for RAW import" {
     let s = parse_listing(r#"{"dirs":[{"name":"100_FUJI","files":["DSCF0001.RAF","DSCF0001.JPG","DSCF0002.raf"],"sizes":[85000000,12000000,84000000]}]}"#, "sd1")?
     assert s.len() == 2 && s[0].kind_label() == "RAW+JPG"

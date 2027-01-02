@@ -2,6 +2,20 @@ namespace bloom
 
 priv fn wait_in(mut l: Lab) needs { Dark, std.sys.Fs } { let n: u64 = 0; while l.bringing.on && n < 2000000 { let _ = l.watch_files(true, false); n += 1 } }
 
+test "the library develops ARW instead of its paired JPEG" {
+    provide { std.sys.Host, Dark } {
+        let t = std.r#test.TempDir.with_prefix("bloom-sony")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        for name in ["_DSC0208.ARW", "_DSC0208.JPG", "DSC00209.arw"] { std.sys.write_text("$dir/$name", "photo")? }
+        let l = Lab.new(dir, "$dir/state", "$dir/out")
+        l.scan()
+        assert l.files.len() == 2 && l.photos.len() == 2
+        assert l.files.contains("$dir/_DSC0208.ARW") && l.files.contains("$dir/DSC00209.arw")
+        for p in l.photos { assert p.raw }
+    }
+}
+
 test "the library develops RAF instead of its paired JPEG" {
     provide { std.sys.Host, Dark } {
         let t = std.r#test.TempDir.with_prefix("bloom-fuji")?

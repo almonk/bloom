@@ -300,7 +300,7 @@ static BOOL looks_right(NSURL *file, NSString *name) {
     if (d.length < 12) return NO;
     const uint8_t *b = d.bytes; NSString *x = name.pathExtension.lowercaseString;
     if ([x isEqual:@"jpg"] || [x isEqual:@"jpeg"]) return b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
-    if ([x isEqual:@"dng"]) return !memcmp(b, "II*\0", 4) || !memcmp(b, "MM\0*", 4) || !memcmp(b, "II+\0", 4) || !memcmp(b, "MM\0+", 4);
+    if ([x isEqual:@"dng"] || [x isEqual:@"arw"]) return !memcmp(b, "II*\0", 4) || !memcmp(b, "MM\0*", 4) || !memcmp(b, "II+\0", 4) || !memcmp(b, "MM\0+", 4);
     if ([x isEqual:@"raf"]) return d.length >= 16 && !memcmp(b, "FUJIFILMCCD-RAW ", 16);
     if ([x isEqual:@"mov"] || [x isEqual:@"mp4"]) return !memcmp(b + 4, "ftyp", 4) || !memcmp(b + 4, "moov", 4) || !memcmp(b + 4, "mdat", 4) || !memcmp(b + 4, "wide", 4) || !memcmp(b + 4, "free", 4) || !memcmp(b + 4, "skip", 4);
     return YES;
@@ -329,8 +329,9 @@ static BOOL known_maker(unsigned vendor);
     NSLog(@"gr: usb camera %@", d.name);
     cam = (ICCameraDevice *)d;
     cam.delegate = self;
-    NSString *name = d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : @"RICOH GR");
+    NSString *name = d.name ?: (d.usbVendorID == 0x04cb ? @"FUJIFILM" : d.usbVendorID == 0x054c ? @"SONY" : @"RICOH GR");
     if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306 && ![name containsString:@"X-T50"]) name = @"FUJIFILM X-T50";
+    if (d.usbVendorID == 0x054c && d.usbProductID == 0x09de && ![name containsString:@"ILCE-7M2"]) name = @"SONY ILCE-7M2";
     [ble set:@"model" to:name];
     state = USB_OPENING;
     [cam requestOpenSession];
@@ -367,9 +368,9 @@ static uint16_t u16(NSData *d, NSUInteger at) { uint16_t v = 0; if (at + 2 <= d.
 - (void)deviceDidBecomeReadyWithCompleteContentCatalog:(ICCameraDevice *)d {
     if (d != cam) return;
     internal = [NSCountedSet new];
-    // The X-T50 only has an SD card. Its ImageCaptureCore catalog is enough;
+    // The X-T50 and Sony cameras only have a card. Their ImageCaptureCore catalog is enough;
     // the Ricoh storage probe below is only needed to distinguish internal memory.
-    if (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306) { [self index]; return; }
+    if (d.usbVendorID == 0x054c || (d.usbVendorID == 0x04cb && d.usbProductID == 0x0306)) { [self index]; return; }
     __block BOOL told = NO; // the camera must name its storages, or files could end up mislabelled
     [self ptp:0x1004 params:@[] then:^(NSData *ids) { // GetStorageIDs
         dispatch_group_t g = dispatch_group_create();

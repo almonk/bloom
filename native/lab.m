@@ -139,7 +139,7 @@ static id<MTLTexture> texture(NSUInteger w, NSUInteger h, MTLPixelFormat f, MTLS
     if (!t) [NSException raise:@"memory" format:@"no room for a %lu x %lu picture", (unsigned long)w, (unsigned long)h]; // caught where the job runs
     return t;
 }
-static BOOL is_raw(NSString *path) { return [@[ @"dng", @"raf" ] containsObject:path.pathExtension.lowercaseString]; }
+static BOOL is_raw(NSString *path) { return [@[ @"dng", @"raf", @"arw" ] containsObject:path.pathExtension.lowercaseString]; }
 
 static NSString *cache_key(NSString *path, uint32_t edge, NSDate *when) { return [NSString stringWithFormat:@"%@|%u|%f", path, edge, when.timeIntervalSince1970]; }
 
